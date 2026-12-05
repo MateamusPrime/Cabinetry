@@ -49,7 +49,20 @@ To build a static copy you can open without a dev server:
 npm run build
 ```
 
-The result lands in `dist/`.
+The result lands in `dist/`. Run `npm run preview` to serve it locally.
+
+The build uses relative asset paths, so `dist/` can be served from any static
+host, at the site root or under a sub-path.
+
+## Hosting
+
+`.github/workflows/deploy-pages.yml` publishes the app to GitHub Pages each time
+`main` changes, after the same typecheck, tests and build as CI. To switch it
+on, set **Settings > Pages > Source** to **GitHub Actions**. The site then lives
+at `https://<owner>.github.io/<repo>/`.
+
+Jobs are still stored in each visitor's own browser, so the hosted copy shares
+nothing between devices or people.
 
 ## Jobs
 
