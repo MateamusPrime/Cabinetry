@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useProject } from '../../store/useProject';
 import { NestingView } from '../NestingView';
 
@@ -211,5 +211,78 @@ describe('NestingView', () => {
     const [net, gross] = [...hint!.textContent!.matchAll(/([\d.]+) bd ft/g)].map((m) => Number(m[1]));
     // The buy allows for waste, so it can never come in under the net need.
     expect(gross).toBeGreaterThanOrEqual(net);
+  });
+});
+
+describe('NestingView DXF export', () => {
+  let captured: { blob: Blob; name: string }[] = [];
+
+  beforeEach(() => {
+    captured = [];
+    let pending: Blob | null = null;
+    // jsdom implements Blob but not object URLs or anchor navigation.
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      captured.push({ blob: pending!, name: this.download });
+    });
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: (b: Blob) => {
+        pending = b;
+        return 'blob:captured';
+      },
+      revokeObjectURL: () => {},
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('offers a DXF download on every sheet', () => {
+    projectWith('base-2door', 'wall-2door');
+    const { container } = render(<NestingView />);
+    for (const card of container.querySelectorAll('.sheet-card')) {
+      expect(card.querySelector('button')?.textContent).toBe('DXF');
+    }
+  });
+
+  it('downloads the sheet it sits on as a DXF with a part outline per placement', async () => {
+    projectWith('base-2door', 'wall-2door');
+    const { container } = render(<NestingView />);
+    const card = container.querySelector('.sheet-card')!;
+    const claimed = Number(/(\d+) parts/.exec(card.querySelector('.field-hint')!.textContent!)![1]);
+
+    fireEvent.click(card.querySelector('button')!);
+    expect(captured).toHaveLength(1);
+    expect(captured[0].name).toMatch(/^nesting-test-.+-sheet-1\.dxf$/);
+
+    const text = await captured[0].blob.text();
+    expect(text.startsWith('0\nSECTION\n2\nHEADER\n')).toBe(true);
+    expect(text.endsWith('0\nEOF\n')).toBe(true);
+    const outlines = text.match(/0\nPOLYLINE\n8\nPARTS\n/g) ?? [];
+    expect(outlines).toHaveLength(claimed);
+  });
+
+  it('zips every sheet of the job in one download', async () => {
+    projectWith('base-2door', 'wall-2door', 'base-3drawer');
+    const { container } = render(<NestingView />);
+    const sheets = container.querySelectorAll('.sheet-card').length;
+
+    fireEvent.click(screen.getByText('Export DXF (.zip)'));
+    expect(captured).toHaveLength(1);
+    expect(captured[0].name).toBe('nesting-test-sheets-dxf.zip');
+
+    const bytes = new Uint8Array(await captured[0].blob.arrayBuffer());
+    const view = new DataView(bytes.buffer);
+    // End-of-central-directory record carries the file count.
+    expect(view.getUint32(bytes.length - 22, true)).toBe(0x06054b50);
+    expect(view.getUint16(bytes.length - 12, true)).toBe(sheets);
+  });
+
+  it('hides the zip export when there are no sheets to cut', () => {
+    projectWith();
+    render(<NestingView />);
+    expect(screen.queryByText('Export DXF (.zip)')).toBeNull();
   });
 });
