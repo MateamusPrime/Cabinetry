@@ -4,6 +4,18 @@ import { generateProjectParts } from '../domain/partsGenerator';
 import { buildTakeoff, type NestedSheet } from '../domain/nesting';
 import { isSheet } from '../domain/materials';
 import { formatFrac, money } from '../domain/units';
+import { sheetDxfName, sheetToDxf, fileSlug } from '../domain/dxf';
+import { makeZip } from '../domain/zip';
+
+function download(filename: string, content: BlobPart, type: string) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 /** Distinct fills so a part on the diagram maps to its cabinet at a glance. */
 const PALETTE = [
@@ -128,6 +140,19 @@ export function NestingView() {
 
   const totalSheets = takeoff.sheetResults.reduce((a, r) => a + r.sheets.length, 0);
 
+  const sheetDxf = (materialName: string, sheet: NestedSheet) =>
+    sheetToDxf(sheet, { jobName: project.name, materialName });
+
+  const exportSheet = (materialName: string, sheet: NestedSheet) =>
+    download(sheetDxfName(project.name, materialName, sheet.index), sheetDxf(materialName, sheet), 'application/dxf');
+
+  const exportAll = () => {
+    const entries = takeoff.sheetResults.flatMap((res) =>
+      res.sheets.map((s) => ({ name: sheetDxfName(project.name, res.materialName, s.index), data: sheetDxf(res.materialName, s) })),
+    );
+    download(`${fileSlug(project.name)}-sheets-dxf.zip`, makeZip(entries), 'application/zip');
+  };
+
   return (
     <div>
       <div className="between" style={{ marginBottom: 14 }}>
@@ -137,7 +162,14 @@ export function NestingView() {
             {totalSheets} sheets · guillotine layout, every cut runs edge to edge · kerf {formatFrac(project.defaults.kerf, 32)}"
           </div>
         </div>
-        <button className="sm" onClick={() => window.print()}>Print</button>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {totalSheets > 0 && (
+            <button className="sm" onClick={exportAll} title="Every sheet as a DXF file, in one zip, for a CNC router or panel saw">
+              Export DXF (.zip)
+            </button>
+          )}
+          <button className="sm" onClick={() => window.print()}>Print</button>
+        </div>
       </div>
 
       {takeoff.sheetResults.map((res) => {
@@ -175,6 +207,14 @@ export function NestingView() {
                       {s.placements.length} parts · {(s.yield * 100).toFixed(0)}% used ·{' '}
                       {(((1 - s.yield) * s.sheetWidth * s.sheetLength) / 144).toFixed(1)} sq ft offcut
                     </span>
+                    <button
+                      className="sm"
+                      onClick={() => exportSheet(res.materialName, s)}
+                      title="This sheet as a DXF file for a CNC router or panel saw"
+                      aria-label={`Download sheet ${s.index + 1} of ${res.materialName} as DXF`}
+                    >
+                      DXF
+                    </button>
                   </div>
                   <SheetDiagram sheet={s} kerf={project.defaults.kerf} />
                 </div>
