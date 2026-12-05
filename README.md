@@ -24,7 +24,7 @@ anywhere.
 
 ![Cut list](docs/screenshots/03-cutlist.png)
 
-**Cut Diagrams.** Sheet layouts from a guillotine optimizer, so every cut runs edge to edge the way a panel saw actually works. Respects kerf, edge trim, and grain. Each sheet reports its own yield.
+**Cut Diagrams.** Sheet layouts from a guillotine optimizer, so every cut runs edge to edge the way a panel saw actually works. Respects kerf, edge trim, and grain. Each sheet reports its own yield, and exports as a DXF for a CNC router or panel saw (one sheet, or every sheet in a zip).
 
 ![Guillotine sheet nesting with per-sheet yield](docs/screenshots/04-nesting.png)
 
@@ -52,7 +52,20 @@ To build a static copy you can open without a dev server:
 npm run build
 ```
 
-The result lands in `dist/`.
+The result lands in `dist/`. Run `npm run preview` to serve it locally.
+
+The build uses relative asset paths, so `dist/` can be served from any static
+host, at the site root or under a sub-path.
+
+## Hosting
+
+`.github/workflows/deploy-pages.yml` publishes the app to GitHub Pages each time
+`main` changes, after the same typecheck, tests and build as CI. To switch it
+on, set **Settings > Pages > Source** to **GitHub Actions**. The site then lives
+at `https://<owner>.github.io/<repo>/`.
+
+Jobs are still stored in each visitor's own browser, so the hosted copy shares
+nothing between devices or people.
 
 ## Jobs
 
@@ -109,6 +122,13 @@ direction and which edges get banded. Exports to CSV and prints clean.
 edge to edge the way a table saw or panel saw actually works. Respects your
 kerf, your edge trim, and grain direction. Solid hardwood gets a board-foot buy
 plus a rough-cut list instead, because it comes in random widths.
+
+**DXF export** — each sheet layout downloads as a DXF R12 file in inches, or
+every sheet at once as a zip, for a CNC router or panel-saw optimizer. Part
+outlines are closed polylines at finished size on a `PARTS` layer, with the
+sheet outline (`SHEET`), trim line (`TRIM`), part names and sizes (`LABELS`)
+and a grain arrow (`GRAIN`) on their own layers. Toolpaths, tool offsets,
+holes and edge banding are left to your CAM software.
 
 **Estimate** — two views of the same numbers. *Internal cost* breaks out
 material, labor, overhead and margin. *Client quote* is the printable version
@@ -357,6 +377,8 @@ src/
     partsGenerator.ts  cabinet -> parts, and the door/drawer face layout
     geometry.ts        cabinet -> 3D solids, shared with the elevations
     nesting.ts         guillotine sheet optimizer and lumber planning
+    dxf.ts             sheet layouts as DXF for CNC and panel saws
+    zip.ts             minimal zip writer for the all-sheets download
     estimate.ts        cost roll-up and pricing
     __tests__/
   components/        views and controls
