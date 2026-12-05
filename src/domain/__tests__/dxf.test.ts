@@ -300,7 +300,8 @@ describe('sheetToDxf', () => {
     const sheet = nested()[0];
     const dxf = parseDxf(sheetToDxf(sheet));
     const outlines = onLayer(dxf, 'POLYLINE', DXF_LAYERS.parts).map(polyBox);
-    const labels = onLayer(dxf, 'TEXT', DXF_LAYERS.labels);
+    // Part labels are centred on an alignment point; the title is not.
+    const labels = onLayer(dxf, 'TEXT', DXF_LAYERS.labels).filter((t) => t.pairs.some((p) => p.code === 11));
 
     sheet.placements.forEach((p, i) => {
       const b = outlines[i];
