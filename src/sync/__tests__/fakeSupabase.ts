@@ -1,0 +1,134 @@
+import type { KeyValueStore } from '../../store/jobLibrary';
+import type { OutgoingJob, RemoteJob } from '../engine';
+
+/**
+ * A stand-in for a Supabase project: just enough Auth and REST to sign in
+ * and sync, with the same newest-save-wins rule the real table's trigger
+ * applies. Lets the tests run two "browsers" against one "server".
+ */
+
+interface Row extends RemoteJob {
+  user_id: string;
+}
+
+export class MemoryStore implements KeyValueStore {
+  private m = new Map<string, string>();
+  getItem(k: string) {
+    return this.m.has(k) ? this.m.get(k)! : null;
+  }
+  setItem(k: string, v: string) {
+    this.m.set(k, v);
+  }
+  removeItem(k: string) {
+    this.m.delete(k);
+  }
+}
+
+export function fakeSupabase() {
+  const rows = new Map<string, Row>();
+  const tokens = new Map<string, string>(); // access token -> user id
+  const refreshTokens = new Map<string, string>();
+  const users = new Map<string, string>(); // email -> id
+  let tick = Date.parse('2026-12-01T00:00:00Z');
+  let n = 0;
+  const calls: { method: string; path: string; body: unknown; headers: Record<string, string> }[] = [];
+  let offline = false;
+
+  const json = (status: number, body: unknown) =>
+    new Response(body === undefined ? '' : JSON.stringify(body), { status });
+
+  const issue = (userId: string, email: string) => {
+    n += 1;
+    const at = `at-${n}`;
+    const rt = `rt-${n}`;
+    tokens.set(at, userId);
+    refreshTokens.set(rt, userId);
+    return { access_token: at, refresh_token: rt, expires_in: 3600, user: { id: userId, email } };
+  };
+
+  const emailOf = (id: string) => [...users].find(([, v]) => v === id)?.[0] ?? '';
+
+  const fetch = async (input: string, init: RequestInit = {}): Promise<Response> => {
+    if (offline) throw new TypeError('Failed to fetch');
+    const url = new URL(input);
+    const method = init.method ?? 'GET';
+    const headers = (init.headers ?? {}) as Record<string, string>;
+    const body = init.body ? JSON.parse(init.body as string) : null;
+    calls.push({ method, path: url.pathname + url.search, body, headers });
+
+    const bearer = headers.Authorization?.replace(/^Bearer /, '') ?? '';
+    const userId = tokens.get(bearer);
+
+    switch (`${method} ${url.pathname}`) {
+      case 'POST /auth/v1/otp': {
+        const email = (body as { email: string }).email;
+        if (!users.has(email)) users.set(email, `user-${users.size + 1}`);
+        return json(200, {});
+      }
+      case 'POST /auth/v1/verify': {
+        const { email, token } = body as { email: string; token: string };
+        if (token !== '123456' || !users.has(email)) return json(403, { msg: 'Token has expired or is invalid' });
+        return json(200, issue(users.get(email)!, email));
+      }
+      case 'POST /auth/v1/token': {
+        const rt = (body as { refresh_token: string }).refresh_token;
+        const uid = refreshTokens.get(rt);
+        if (!uid) return json(400, { error_description: 'Invalid Refresh Token' });
+        refreshTokens.delete(rt);
+        return json(200, issue(uid, emailOf(uid)));
+      }
+      case 'GET /auth/v1/user':
+        return userId ? json(200, { id: userId, email: emailOf(userId) }) : json(401, { msg: 'invalid JWT' });
+      case 'POST /auth/v1/logout':
+        if (userId) tokens.delete(bearer);
+        return json(204, undefined);
+      case 'GET /rest/v1/jobs': {
+        if (headers['Accept-Profile'] !== 'cabinetry') return json(404, { message: 'relation public.jobs does not exist' });
+        if (!userId) return json(401, { message: 'JWT expired' });
+        const gt = url.searchParams.get('synced_at')?.replace(/^gt\./, '');
+        const out = [...rows.values()]
+          .filter((r) => r.user_id === userId)
+          .filter((r) => !gt || Date.parse(r.synced_at) > Date.parse(gt))
+          .sort((a, b) => Date.parse(a.synced_at) - Date.parse(b.synced_at))
+          .map(({ user_id: _u, ...r }) => r);
+        return json(200, out);
+      }
+      case 'POST /rest/v1/jobs': {
+        if (headers['Content-Profile'] !== 'cabinetry') return json(404, { message: 'relation public.jobs does not exist' });
+        if (!userId) return json(401, { message: 'JWT expired' });
+        for (const r of body as OutgoingJob[]) {
+          if (r.user_id !== userId) return json(403, { message: 'new row violates row-level security policy' });
+          const key = `${r.user_id}|${r.id}`;
+          const old = rows.get(key);
+          if (old && Date.parse(r.updated_at) < Date.parse(old.updated_at)) continue;
+          tick += 1000;
+          rows.set(key, { ...r, synced_at: new Date(tick).toISOString() });
+        }
+        return json(201, undefined);
+      }
+      default:
+        return json(404, { message: `no route ${method} ${url.pathname}` });
+    }
+  };
+
+  return {
+    fetch,
+    rows,
+    calls,
+    setOffline: (v: boolean) => {
+      offline = v;
+    },
+    /** Make every access token stop working, as if they all expired. */
+    expireAccessTokens: () => tokens.clear(),
+    /** Make every refresh token stop working too. */
+    revokeAll: () => {
+      tokens.clear();
+      refreshTokens.clear();
+    },
+    signUp: (email: string) => {
+      if (!users.has(email)) users.set(email, `user-${users.size + 1}`);
+      return users.get(email)!;
+    },
+    issue,
+  };
+}

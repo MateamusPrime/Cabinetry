@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   useProject,
   useSelectedAppliance,
@@ -24,6 +24,8 @@ import { findCollisions, layoutWarnings, runStatus } from './domain/geometry';
 import { formatFrac, money } from './domain/units';
 import { Field } from './components/Inputs';
 import { RunStatusBar } from './components/RunStatusBar';
+import { SyncBadge } from './components/SyncSection';
+import { useSync } from './sync/useSync';
 
 // Three.js is roughly three quarters of the bundle. Splitting it out keeps
 // the cut list and estimate views loading without the 3D engine.
@@ -48,6 +50,9 @@ export default function App() {
   const selectedWindow = useSelectedWindow();
   const [jobsOpen, setJobsOpen] = useState(false);
 
+  // Cloud sync, when this build has a server configured. A no-op otherwise.
+  useEffect(() => useSync.getState().init(), []);
+
   const est = useMemo(() => {
     try {
       return computeEstimate(project);
@@ -67,6 +72,7 @@ export default function App() {
         <button className="sm" onClick={() => setJobsOpen(true)}>
           Jobs
         </button>
+        <SyncBadge />
         {est && project.cabinets.length > 0 && (
           <div className="dim-text mono" style={{ fontSize: 11 }}>
             {project.cabinets.filter((c) => !c.excluded).length} cabinets ·{' '}

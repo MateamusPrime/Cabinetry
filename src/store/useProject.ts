@@ -43,6 +43,9 @@ import {
   runStatus,
   wallFrame,
 } from '../domain/geometry';
+import { readJobs, writeJobs } from './jobLibrary';
+import { markPending } from '../sync/ledger';
+import { isSyncActive, onRemoteChange, onSignIn, requestSync } from '../sync/useSync';
 
 /** Cabinet widths land on a sixteenth — finer than that is not cuttable. */
 const snap16 = (n: number) => Math.round(n * 16) / 16;
@@ -51,7 +54,6 @@ const snap16 = (n: number) => Math.round(n * 16) / 16;
 const HANGS_UNDER_CABINET = new Set<ApplianceKind>(['microwave', 'hood']);
 
 const STORAGE_KEY = 'cabinetry.project.v1';
-const LIST_KEY = 'cabinetry.projects.v1';
 
 /**
  * Bring a project saved by an older build up to the current shape.
@@ -316,6 +318,7 @@ export const useProject = create<ProjectState>((set, get) => {
       persist(next);
       return { project: next };
     });
+    scheduleLibrarySave();
   };
 
   return {
@@ -956,8 +959,14 @@ export const useProject = create<ProjectState>((set, get) => {
     saveJob: () => {
       const p = get().project;
       const jobs = readJobs();
-      jobs[p.id] = { savedAt: new Date().toISOString(), data: p };
-      return writeJobs(jobs);
+      const savedAt = new Date().toISOString();
+      jobs[p.id] = { savedAt, data: p };
+      const failed = writeJobs(jobs);
+      if (!failed) {
+        markPending(p.id, 'upsert', savedAt);
+        requestSync();
+      }
+      return failed;
     },
 
     listJobs: () =>
@@ -1000,7 +1009,12 @@ export const useProject = create<ProjectState>((set, get) => {
     deleteJob: (id) => {
       const jobs = readJobs();
       delete jobs[id];
-      return writeJobs(jobs);
+      const failed = writeJobs(jobs);
+      if (!failed) {
+        markPending(id, 'delete');
+        requestSync();
+      }
+      return failed;
     },
 
     newJob: (name, client) => {
@@ -1020,8 +1034,14 @@ export const useProject = create<ProjectState>((set, get) => {
       copy.id = uid();
       copy.name = `${copy.name} (copy)`;
       const jobs = readJobs();
-      jobs[copy.id] = { savedAt: new Date().toISOString(), data: copy };
-      return writeJobs(jobs);
+      const savedAt = new Date().toISOString();
+      jobs[copy.id] = { savedAt, data: copy };
+      const failed = writeJobs(jobs);
+      if (!failed) {
+        markPending(copy.id, 'upsert', savedAt);
+        requestSync();
+      }
+      return failed;
     },
 
     exportJson: () => JSON.stringify(get().project, null, 2),
@@ -1035,12 +1055,48 @@ export const useProject = create<ProjectState>((set, get) => {
         if (!migrated.id) migrated.id = uid();
         persist(migrated);
         set({ project: migrated, selectedCabinetId: null, view: 'design' });
+        scheduleLibrarySave();
         return null;
       } catch (e) {
         return `Could not read that file: ${(e as Error).message}`;
       }
     },
   };
+});
+
+/**
+ * With cloud sync on, the open job is kept in the library (and so in the
+ * cloud) automatically, a few seconds after the last change. Signed out, or
+ * with no backend configured, nothing changes: the open job autosaves to this
+ * browser and the library is only written when you ask.
+ */
+export const LIBRARY_SAVE_DELAY_MS = 4000;
+let librarySaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleLibrarySave() {
+  if (!isSyncActive()) return;
+  if (librarySaveTimer) clearTimeout(librarySaveTimer);
+  librarySaveTimer = setTimeout(() => {
+    librarySaveTimer = null;
+    if (isSyncActive()) useProject.getState().saveJob();
+  }, LIBRARY_SAVE_DELAY_MS);
+}
+
+// Signing in files the open job straight away, so it is in the first sync.
+onSignIn(() => {
+  useProject.getState().saveJob();
+});
+
+// Another device saved a newer copy of the job open here: show it, unless
+// this browser has edits newer still (those win and go up on the next save).
+onRemoteChange((ids) => {
+  const { project } = useProject.getState();
+  if (!ids.includes(project.id)) return;
+  const entry = readJobs()[project.id];
+  if (!entry || Date.parse(entry.savedAt) <= Date.parse(project.updatedAt)) return;
+  const migrated = migrateProject(entry.data);
+  persist(migrated);
+  useProject.setState({ project: migrated });
 });
 
 /**
@@ -1136,37 +1192,6 @@ function reflowRuns(p: Project) {
   }
 
   applyWallPlacements(p);
-}
-
-type JobStore = Record<string, { savedAt: string; data: Project }>;
-
-function readJobs(): JobStore {
-  try {
-    return JSON.parse(localStorage.getItem(LIST_KEY) ?? '{}') as JobStore;
-  } catch {
-    return {};
-  }
-}
-
-/**
- * Write the job library back to storage.
- *
- * Unlike the autosave in `persist`, a failure here cannot be swallowed. Saving
- * a job is a deliberate act, and the whole library lives under one key, so a
- * shop with a few dozen jobs can genuinely run the browser out of room. Told
- * nothing, they would carry on believing the work is safely filed away.
- */
-function writeJobs(jobs: JobStore): string | null {
-  try {
-    localStorage.setItem(LIST_KEY, JSON.stringify(jobs));
-    return null;
-  } catch (e) {
-    const err = e as Error;
-    if (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
-      return 'Browser storage is full, so nothing was saved. Export a job to a file, then delete it from the library to free up room.';
-    }
-    return `Could not save the job library: ${err.message}`;
-  }
 }
 
 export const useSelectedCabinet = () =>

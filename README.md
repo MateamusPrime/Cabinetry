@@ -4,8 +4,11 @@ Design custom cabinetry, generate shop-ready cut lists and sheet layouts, and
 price the job — all from one model. Change a cabinet and the cut list, the
 nesting diagrams, and the estimate all move with it.
 
-Runs entirely in your browser. Nothing is uploaded anywhere; your projects live
-in local storage and export to a file when you want a backup.
+Runs entirely in your browser. Your projects live in local storage and export
+to a file when you want a backup. If the build is pointed at a sync server and
+you sign in, jobs also sync to the cloud so they follow you to any browser or
+device (see [Cloud sync](#cloud-sync)). Without that, nothing is uploaded
+anywhere.
 
 ## What it looks like
 
@@ -73,9 +76,36 @@ open first.
 
 Storage is per browser. A job saved in Chrome is not visible in another browser
 or on another machine — use **Export** to write a `.json` file and **Import** to
-open it elsewhere. `demo-kitchen.cabinetry.json` in this folder is a worked
+open it elsewhere, or turn on [cloud sync](#cloud-sync). `demo-kitchen.cabinetry.json` in this folder is a worked
 example: a corner base, sink base with a false front, drawer bank, pantry,
 corner wall cabinet, crown, and two appliances.
+
+## Cloud sync
+
+Optional. With it set up, the Jobs panel offers **Email me a sign-in link**.
+Once signed in, the job library and the open job sync on their own: a few
+seconds after a change, when the page comes back into view, when the
+connection returns, and every couple of minutes. Each job keeps the newest
+save, wherever it was made. Offline, everything keeps working in the browser
+and catches up when the connection is back. Signing out leaves every job in
+the browser.
+
+It needs a Supabase instance (hosted or self-hosted). Setting one up:
+
+1. Create the `cabinetry` schema and its `jobs` table with
+   `supabase/migrations/20261205000000_cabinetry_schema.sql`. It touches
+   nothing outside that schema, so it can share an instance with another app.
+   On a self-hosted docker setup, `supabase/oracle/setup-cabinetry.sh` applies
+   it, adds `cabinetry` to the API's exposed schemas, and prints the two values
+   below. On hosted Supabase, run the SQL in the SQL editor and add
+   `cabinetry` under API settings, Exposed schemas.
+2. Add the address Cabinetry is served from to the instance's allowed redirect
+   URLs, so the emailed link comes back to the app.
+3. Build with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` set (see
+   `.env.example`).
+
+Each person only ever sees their own jobs; row level security in the
+migration enforces it on the server.
 
 ## The five tabs
 
