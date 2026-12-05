@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useProject } from '../store/useProject';
 import { money } from '../domain/units';
+import { useSync } from '../sync/useSync';
+import { SyncSection } from './SyncSection';
 
 /**
  * The job library. Every project is a job you can come back to, which is the
@@ -15,6 +17,9 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
   const newJob = useProject((s) => s.newJob);
   const duplicateJob = useProject((s) => s.duplicateJob);
   const exportJson = useProject((s) => s.exportJson);
+  // A sync pull can change the library underneath the panel.
+  const libraryVersion = useSync((s) => s.libraryVersion);
+  const syncing = useSync((s) => s.status !== 'off' && s.status !== 'signedOut');
 
   // Bumping this re-reads localStorage after a mutation.
   const [tick, setTick] = useState(0);
@@ -27,8 +32,9 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
 
   const jobs = useMemo(() => {
     void tick;
+    void libraryVersion;
     return listJobs();
-  }, [listJobs, tick]);
+  }, [listJobs, tick, libraryVersion]);
 
   const refresh = () => setTick((t) => t + 1);
 
@@ -61,12 +67,21 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
           <button className="ghost sm" onClick={onClose}>Close</button>
         </div>
 
+        <SyncSection />
+
         {error && <div className="alert bad">{error}</div>}
 
         <div className="alert info">
           Open job: <strong>{project.name}</strong>
-          {project.client ? ` — ${project.client}` : ''}. Changes save to this browser automatically, but
-          use <em>Save to library</em> to keep a copy you can come back to.
+          {project.client ? ` — ${project.client}` : ''}.{' '}
+          {syncing ? (
+            <>Changes save to your library and the cloud automatically.</>
+          ) : (
+            <>
+              Changes save to this browser automatically, but use <em>Save to library</em> to keep a copy you
+              can come back to.
+            </>
+          )}
         </div>
 
         <div className="row" style={{ marginBottom: 16 }}>

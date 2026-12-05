@@ -1,0 +1,176 @@
+import type { SyncConfig } from './config';
+import type { OutgoingJob, RemoteJob } from './engine';
+
+/**
+ * The handful of Supabase calls sync needs, over plain fetch.
+ *
+ * Going straight at the Auth and REST endpoints keeps the app free of a new
+ * dependency and keeps every request visible here, where tests can check it.
+ */
+
+export interface Session {
+  accessToken: string;
+  refreshToken: string;
+  /** Epoch milliseconds when the access token stops working. */
+  expiresAt: number;
+  user: { id: string; email: string };
+}
+
+/** A request the server answered with an error. */
+export class SupabaseError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'SupabaseError';
+  }
+}
+
+/** No answer at all: offline, DNS, CORS, the server down. */
+export class NetworkError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'NetworkError';
+  }
+}
+
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+interface TokenResponse {
+  access_token: string;
+  refresh_token: string;
+  expires_in?: number;
+  expires_at?: number;
+  user?: { id: string; email?: string };
+}
+
+/** Cabinetry's own schema, kept apart from anything else on the same server. */
+export const SCHEMA = 'cabinetry';
+export const JOBS_TABLE = 'jobs';
+
+export function createSupabase(cfg: SyncConfig, fetchImpl?: FetchLike) {
+  const doFetch: FetchLike = fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+
+  async function call<T>(
+    path: string,
+    { token, ...init }: RequestInit & { token?: string } = {},
+  ): Promise<T> {
+    const headers: Record<string, string> = {
+      apikey: cfg.anonKey,
+      'Content-Type': 'application/json',
+      ...(init.headers as Record<string, string> | undefined),
+      Authorization: `Bearer ${token ?? cfg.anonKey}`,
+    };
+
+    let res: Response;
+    try {
+      res = await doFetch(`${cfg.url}${path}`, { ...init, headers });
+    } catch (e) {
+      throw new NetworkError((e as Error).message || 'Network request failed');
+    }
+
+    const text = await res.text();
+    let body: unknown = null;
+    if (text) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = text;
+      }
+    }
+    if (!res.ok) {
+      const b = (body ?? {}) as Record<string, unknown>;
+      const msg =
+        (b.msg as string) ||
+        (b.error_description as string) ||
+        (b.message as string) ||
+        (typeof body === 'string' && body) ||
+        `Request failed (${res.status})`;
+      throw new SupabaseError(msg, res.status);
+    }
+    return body as T;
+  }
+
+  const toSession = async (t: TokenResponse): Promise<Session> => {
+    const expiresAt = t.expires_at ? t.expires_at * 1000 : Date.now() + (t.expires_in ?? 3600) * 1000;
+    const user = t.user ?? (await getUser(t.access_token));
+    return {
+      accessToken: t.access_token,
+      refreshToken: t.refresh_token,
+      expiresAt,
+      user: { id: user.id, email: user.email ?? '' },
+    };
+  };
+
+  const getUser = (accessToken: string) =>
+    call<{ id: string; email?: string }>('/auth/v1/user', { method: 'GET', token: accessToken });
+
+  return {
+    /** Email a sign-in link (and code, if the email template includes one). */
+    sendSignInEmail: (email: string, redirectTo: string) =>
+      call<unknown>(`/auth/v1/otp?redirect_to=${encodeURIComponent(redirectTo)}`, {
+        method: 'POST',
+        body: JSON.stringify({ email, create_user: true }),
+      }).then(() => undefined),
+
+    /** Sign in with the six-digit code from the email. */
+    verifyEmailCode: async (email: string, code: string) =>
+      toSession(
+        await call<TokenResponse>('/auth/v1/verify', {
+          method: 'POST',
+          body: JSON.stringify({ type: 'email', email, token: code }),
+        }),
+      ),
+
+    refresh: async (refreshToken: string) =>
+      toSession(
+        await call<TokenResponse>('/auth/v1/token?grant_type=refresh_token', {
+          method: 'POST',
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        }),
+      ),
+
+    /**
+     * Finish a sign-in when the page was opened from the emailed link.
+     * Returns null when the page address carries no sign-in at all.
+     */
+    sessionFromRedirect: async (hash: string): Promise<Session | null> => {
+      const params = new URLSearchParams(hash.replace(/^#/, ''));
+      const err = params.get('error_description') || params.get('error');
+      if (err) throw new SupabaseError(err.replace(/\+/g, ' '), 400);
+      const access = params.get('access_token');
+      const refreshToken = params.get('refresh_token');
+      if (!access || !refreshToken) return null;
+      const expiresAt = Number(params.get('expires_at'));
+      const expiresIn = Number(params.get('expires_in'));
+      return toSession({
+        access_token: access,
+        refresh_token: refreshToken,
+        ...(expiresAt ? { expires_at: expiresAt } : {}),
+        ...(expiresIn ? { expires_in: expiresIn } : {}),
+      });
+    },
+
+    signOut: (accessToken: string) =>
+      call<unknown>('/auth/v1/logout', { method: 'POST', token: accessToken }).then(() => undefined),
+
+    pullJobs: (accessToken: string, since: string | null) => {
+      const filter = since ? `&synced_at=gt.${encodeURIComponent(since)}` : '';
+      return call<RemoteJob[]>(
+        `/rest/v1/${JOBS_TABLE}?select=id,name,client,data,updated_at,deleted,synced_at${filter}&order=synced_at.asc`,
+        { method: 'GET', token: accessToken, headers: { 'Accept-Profile': SCHEMA } },
+      );
+    },
+
+    pushJobs: (accessToken: string, rows: OutgoingJob[]) =>
+      call<unknown>(`/rest/v1/${JOBS_TABLE}?on_conflict=user_id,id`, {
+        method: 'POST',
+        token: accessToken,
+        headers: { 'Content-Profile': SCHEMA, Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(rows),
+      }).then(() => undefined),
+  };
+}
+
+export type SupabaseApi = ReturnType<typeof createSupabase>;
