@@ -54,22 +54,35 @@ npm run build
 
 The result lands in `dist/`. Run `npm run preview` to serve it locally.
 
-The build uses relative asset paths, so `dist/` can be served from any static
-host, at the site root or under a sub-path.
+`dist/` is a plain static site meant to be served from the root of its domain.
 
 ## Hosting
 
-`.github/workflows/deploy-pages.yml` publishes the app to GitHub Pages each time
-`main` changes, after the same typecheck, tests and build as CI. To switch it
-on, set **Settings > Pages > Source** to **GitHub Actions**. The site then lives
-at `https://<owner>.github.io/<repo>/`.
+`.github/workflows/deploy-pages## Hosting
 
-Jobs are still stored in each visitor's own browser, so the hosted copy shares
-nothing between devices or people.
+The app is published to Cloudflare Workers as static assets (`wrangler.jsonc`,
+no Worker script). `.github/workflows/deploy-cloudflare.yml` runs the same
+typecheck, tests and build as CI on every change to `main`, then deploys. Any
+path that isn't a real file falls back to `index.html`.
 
-## Jobs
+To switch it on, add two repository secrets under **Settings > Secrets and
+variables > Actions > Secrets**:
 
-Every project is a job you can come back to. The **Jobs** button in the top bar
+- `CLOUDFLARE_API_TOKEN`: an API token made from the **Edit Cloudflare Workers**
+  template, limited to your account. The permission the deploy needs is
+  Account > Workers Scripts > Edit.
+- `CLOUDFLARE_ACCOUNT_ID`: shown on the Workers & Pages overview in the
+  Cloudflare dashboard.
+
+The account also needs a `workers.dev` subdomain, which Cloudflare asks you to
+pick the first time you open Workers & Pages. The site is then served at
+`https://cabinetry.<your-subdomain>.workers.dev`. Until both secrets exist, the
+workflow builds and tests and skips the deploy.
+
+The cloud sync settings (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) are read
+from the repository's Actions variables at build time.
+
+e back to. The **Jobs** button in the top bar
 opens the library: save the open job, start a new one, copy an old one as a
 starting point, or switch between them. Switching always saves what you have
 open first.

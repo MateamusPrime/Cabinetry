@@ -1,0 +1,15 @@
+// Cloudflare Worker that serves the built app as static assets. There is no
+// Worker script: Cloudflare serves dist/ directly. Deployed from GitHub Actions
+// by .github/workflows/deploy-cloudflare.yml.
+{
+  "name": "cabinetry",
+  "compatibility_date": "2026-11-01",
+  // Served at https://cabinetry.<your-subdomain>.workers.dev
+  "workers_dev": true,
+  "assets": {
+    "directory": "./dist",
+    // Any path that isn't a real file gets index.html, so a deep link or the
+    // sign-in link coming back from Supabase always lands in the app.
+    "not_found_handling": "single-page-application"
+  }
+}
