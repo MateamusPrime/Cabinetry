@@ -1,6 +1,6 @@
 // Cloudflare Worker that serves the built app as static assets. There is no
-// Worker script: Cloudflare serves dist/ directly. Deployed from GitHub Actions
-// by .github/workflows/deploy-cloudflare.yml.
+// Worker script: Cloudflare serves dist/ directly. Cloudflare Workers Builds
+// deploys it on every push to main.
 {
   "name": "cabinetry",
   "compatibility_date": "2026-11-01",
