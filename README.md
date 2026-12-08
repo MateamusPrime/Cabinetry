@@ -58,31 +58,25 @@ The result lands in `dist/`. Run `npm run preview` to serve it locally.
 
 ## Hosting
 
-`.github/workflows/deploy-pages## Hosting
-
-The app is published to Cloudflare Workers as static assets (`wrangler.jsonc`,
-no Worker script). `.github/workflows/deploy-cloudflare.yml` runs the same
-typecheck, tests and build as CI on every change to `main`, then deploys. Any
+The live site is https://cabinetry.mwfranzen55.workers.dev, a Cloudflare Worker
+that serves `dist/` as static assets (`wrangler.jsonc`, no Worker script). Any
 path that isn't a real file falls back to `index.html`.
 
-To switch it on, add two repository secrets under **Settings > Secrets and
-variables > Actions > Secrets**:
+Cloudflare builds and deploys it itself through Workers Builds, which is
+connected to this repository: every push to `main` runs `npm run build` and
+then `npx wrangler deploy`. Build logs are under the `cabinetry` Worker's
+**Deployments** tab in the Cloudflare dashboard. No GitHub secrets are needed.
 
-- `CLOUDFLARE_API_TOKEN`: an API token made from the **Edit Cloudflare Workers**
-  template, limited to your account. The permission the deploy needs is
-  Account > Workers Scripts > Edit.
-- `CLOUDFLARE_ACCOUNT_ID`: shown on the Workers & Pages overview in the
-  Cloudflare dashboard.
+Cloud sync is switched on at build time by `VITE_SUPABASE_URL` and
+`VITE_SUPABASE_ANON_KEY`. For the hosted site, add them as build variables on
+the `cabinetry` Worker (**Settings > Build > Variables and secrets**) and
+deploy again.
 
-The account also needs a `workers.dev` subdomain, which Cloudflare asks you to
-pick the first time you open Workers & Pages. The site is then served at
-`https://cabinetry.<your-subdomain>.workers.dev`. Until both secrets exist, the
-workflow builds and tests and skips the deploy.
+Jobs are still stored in each visitor's own browser unless cloud sync is on.
 
-The cloud sync settings (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) are read
-from the repository's Actions variables at build time.
+## Jobs
 
-e back to. The **Jobs** button in the top bar
+Every project is a job you can come back to. The **Jobs** button in the top bar
 opens the library: save the open job, start a new one, copy an old one as a
 starting point, or switch between them. Switching always saves what you have
 open first.
