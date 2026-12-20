@@ -141,7 +141,11 @@ copy of the sign-in service on the same database (same accounts), with its own
 sender, subject lines and email (`public/auth-email/`, served by this site),
 and links that land on `/auth/confirm` here. It leaves the other app's sign-in
 service and the API gateway alone, and adds one route,
-`https://<api host>/cabinetry-auth/v1/`, to the server's Caddy config.
+`https://<api host>/cabinetry-auth/v1/`, to the server's Caddy config, in
+whichever file holds the API site (the Caddyfile or a file it imports, such as
+`conf.d/*.caddy`). A route already added by hand is left as it is. If that
+Caddy file is also kept in another repo, add the same lines there, or that
+repo's next deploy of the file drops the route.
 
 1. Deploy this site first, so the email templates are live.
 2. On the server: `sudo bash setup-cabinetry-auth.sh --from noreply@yourdomain.com`.
