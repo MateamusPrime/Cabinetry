@@ -27,8 +27,10 @@
 #   2. Starts container "cabinetry-auth" from the same image, on the same
 #      docker network, listening on 127.0.0.1 only.
 #   3. Adds one route to the public API site in Caddy,
-#      https://<api host>/cabinetry-auth/v1/ -> that container, checks the
-#      config, and reloads Caddy (a reload keeps every site up).
+#      https://<api host>/cabinetry-auth/v1/ -> that container, in whichever
+#      file holds that site (the Caddyfile or a file it imports, such as
+#      conf.d/*.caddy), checks the config, and reloads Caddy (a reload keeps
+#      every site up). A route already added by hand is left as it is.
 #   4. Prints the VITE_SUPABASE_AUTH_URL to give the Cabinetry build.
 #
 # It never touches the existing sign-in container, the API gateway or the
@@ -68,24 +70,54 @@ command -v docker >/dev/null || die "docker is not installed here"
 
 caddy_ready() { command -v caddy >/dev/null && [ -f "$CADDYFILE" ] && systemctl is-active --quiet caddy; }
 
+# The Caddyfile and every file its import lines pull in (for example
+# `import conf.d/*.caddy`, where a server often keeps one file per site).
+# Snippet imports name no file and are skipped.
+caddy_files() {
+  local dir pat f
+  dir=$(dirname "$CADDYFILE")
+  printf '%s\n' "$CADDYFILE"
+  awk '/^[[:space:]]*import[[:space:]]+/ {print $2}' "$CADDYFILE" | while read -r pat; do
+    case "$pat" in /*) ;; *) pat="$dir/$pat" ;; esac
+    for f in $pat; do [ -f "$f" ] && printf '%s\n' "$f"; done
+  done | awk '!seen[$0]++'
+}
+
+# Backups go outside the Caddy folder, so an import glob can never load one.
+backup_caddy_file() {
+  local f="$1" b
+  install -d -m 700 /srv/cabinetry-auth/caddy-backups
+  b="/srv/cabinetry-auth/caddy-backups/$(basename "$f").$(date +%Y%m%d%H%M%S)"
+  cp -p "$f" "$b"
+  printf '%s' "$b"
+}
+
 caddy_reload_or_restore() {
-  local backup="$1"
+  local file="$1" backup="$2"
   if ! caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1; then
-    cp -p "$backup" "$CADDYFILE"
+    cp -p "$backup" "$file"
     die "the changed Caddy config did not validate, so the original is back in place (nothing was reloaded)"
   fi
   systemctl reload caddy
 }
 
+remove_marked_block() { sed -i "\|^[[:space:]]*$MARK_BEGIN\$|,\|^[[:space:]]*$MARK_END\$|d" "$1"; }
+
 if [ "$REMOVE" = 1 ]; then
   say "Removing Cabinetry's sign-in service"
   docker rm -f "$NAME" >/dev/null 2>&1 && echo "container $NAME removed" || echo "no $NAME container"
-  if caddy_ready && grep -qF "$MARK_BEGIN" "$CADDYFILE"; then
-    BACKUP="$CADDYFILE.bak.$(date +%Y%m%d%H%M%S)"
-    cp -p "$CADDYFILE" "$BACKUP"
-    sed -i "\|^[[:space:]]*$MARK_BEGIN\$|,\|^[[:space:]]*$MARK_END\$|d" "$CADDYFILE"
-    caddy_reload_or_restore "$BACKUP"
-    echo "Caddy route removed (backup: $BACKUP)"
+  if caddy_ready; then
+    for f in $(caddy_files); do
+      grep -qF "$MARK_BEGIN" "$f" || continue
+      BACKUP=$(backup_caddy_file "$f")
+      remove_marked_block "$f"
+      caddy_reload_or_restore "$f" "$BACKUP"
+      echo "Caddy route removed from $f (backup: $BACKUP)"
+    done
+    for f in $(caddy_files); do
+      grep -qF "$ROUTE/*" "$f" &&
+        echo "note: $f still routes $ROUTE/ (added by hand); take those lines out yourself, then: sudo systemctl reload caddy"
+    done
   fi
   rm -f /srv/cabinetry-auth/auth.env
   echo "Done. Cabinetry falls back to the shared sign-in once VITE_SUPABASE_AUTH_URL is removed from its build."
@@ -188,34 +220,57 @@ if ! caddy_ready; then
   echo "$BLOCK"
   die "the service is running, but it has no public route yet"
 fi
-BACKUP="$CADDYFILE.bak.$(date +%Y%m%d%H%M%S)"
-cp -p "$CADDYFILE" "$BACKUP"
-if grep -qF "$MARK_BEGIN" "$CADDYFILE"; then
-  sed -i "\|^[[:space:]]*$MARK_BEGIN\$|,\|^[[:space:]]*$MARK_END\$|d" "$CADDYFILE"
+FILES=$(caddy_files)
+HAND=""
+for f in $FILES; do
+  if grep -qF "$MARK_BEGIN" "$f"; then
+    # Ours from an earlier run: take it out, and put it back below with
+    # this run's port.
+    BACKUP=$(backup_caddy_file "$f")
+    remove_marked_block "$f"
+    echo "replacing the route this script added before in $f (backup: $BACKUP)"
+  elif grep -qF "$ROUTE/*" "$f"; then
+    HAND="$f"
+  fi
+done
+if [ -n "$HAND" ]; then
+  echo "already routed: $HAND has a $ROUTE/* route (added by hand), so Caddy is left as it is"
+  echo "(it must send $ROUTE/* to 127.0.0.1:$PORT with the $ROUTE prefix stripped)"
+else
+  # The site block whose address list names the API host, opening on that
+  # line, in the Caddyfile or any file it imports.
+  FOUND=""
+  for f in $FILES; do
+    for n in $(awk -v h="$HOST" '
+      /^[^#[:space:]][^#]*\{[[:space:]]*$/ {
+        addr = $0; sub(/\{[[:space:]]*$/, "", addr); gsub(/,/, " ", addr)
+        k = split(addr, a, /[[:space:]]+/)
+        for (i = 1; i <= k; i++) {
+          x = a[i]; sub(/^https?:\/\//, "", x); sub(/:[0-9]+$/, "", x)
+          if (x == h) { print NR; break }
+        }
+      }' "$f"); do
+      FOUND="$FOUND$f:$n
+"
+    done
+  done
+  FOUND=$(printf '%s' "$FOUND" | sed '/^$/d')
+  if [ "$(printf '%s\n' "$FOUND" | sed '/^$/d' | wc -l)" != 1 ]; then
+    echo "Add this inside the site block for $HOST yourself, then: sudo systemctl reload caddy"
+    echo
+    echo "$BLOCK"
+    die "could not find exactly one site block for $HOST in $CADDYFILE or the files it imports (Caddy unchanged)"
+  fi
+  SITEFILE="${FOUND%:*}"
+  LINE="${FOUND##*:}"
+  BACKUP=$(backup_caddy_file "$SITEFILE")
+  BLOCKFILE=$(mktemp)
+  printf '%s\n' "$BLOCK" > "$BLOCKFILE"
+  sed -i "${LINE}r $BLOCKFILE" "$SITEFILE"
+  rm -f "$BLOCKFILE"
+  caddy_reload_or_restore "$SITEFILE" "$BACKUP"
+  echo "route added in $SITEFILE and Caddy reloaded (backup: $BACKUP)"
 fi
-# The site block whose address list names the API host, opening on that line.
-LINES=$(awk -v h="$HOST" '
-  /^[^#[:space:]][^#]*\{[[:space:]]*$/ {
-    addr = $0; sub(/\{[[:space:]]*$/, "", addr); gsub(/,/, " ", addr)
-    n = split(addr, a, /[[:space:]]+/)
-    for (i = 1; i <= n; i++) {
-      x = a[i]; sub(/^https?:\/\//, "", x); sub(/:[0-9]+$/, "", x)
-      if (x == h) { print NR; break }
-    }
-  }' "$CADDYFILE")
-if [ "$(printf '%s\n' "$LINES" | sed '/^$/d' | wc -l)" != 1 ]; then
-  cp -p "$BACKUP" "$CADDYFILE"
-  echo "Add this inside the site block for $HOST in $CADDYFILE yourself, then: sudo systemctl reload caddy"
-  echo
-  echo "$BLOCK"
-  die "could not find exactly one site block for $HOST in $CADDYFILE (Caddy unchanged)"
-fi
-BLOCKFILE=$(mktemp)
-printf '%s\n' "$BLOCK" > "$BLOCKFILE"
-sed -i "${LINES}r $BLOCKFILE" "$CADDYFILE"
-rm -f "$BLOCKFILE"
-caddy_reload_or_restore "$BACKUP"
-echo "route added and Caddy reloaded (backup: $BACKUP)"
 sleep 2
 if curl -fsS --max-time 10 "https://$HOST$ROUTE/health" >/dev/null 2>&1; then
   echo "ok: https://$HOST$ROUTE/health answers"
