@@ -106,14 +106,14 @@ export function RunStatusBar({ wallId }: { wallId: string }) {
             key={key}
             style={{
               border: '1px solid var(--line)',
-              borderRadius: 6,
-              padding: '7px 9px',
-              marginBottom: 6,
+              borderRadius: 'var(--radius)',
+              padding: '9px 10px',
+              marginBottom: 8,
               background: 'var(--bg-3)',
             }}
           >
             <div className="between" style={{ marginBottom: 5 }}>
-              <strong style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <strong style={{ fontSize: 12, fontWeight: 600 }}>
                 {upper ? 'Wall run' : 'Base run'}
               </strong>
               <button
@@ -132,7 +132,7 @@ export function RunStatusBar({ wallId }: { wallId: string }) {
               style={{
                 height: 6,
                 borderRadius: 3,
-                background: 'var(--bg)',
+                background: 'var(--bg-4)',
                 overflow: 'hidden',
                 marginBottom: 6,
               }}
@@ -141,7 +141,7 @@ export function RunStatusBar({ wallId }: { wallId: string }) {
                 style={{
                   width: `${pct * 100}%`,
                   height: '100%',
-                  background: over ? 'var(--bad)' : status.full ? 'var(--good)' : 'var(--accent)',
+                  background: over ? 'var(--bad)' : status.full ? 'var(--good)' : 'var(--measure)',
                 }}
               />
             </div>
