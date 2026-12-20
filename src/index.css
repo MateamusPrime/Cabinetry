@@ -362,6 +362,59 @@ button.tab.active::after { background: var(--accent); }
 .theme-toggle { padding-left: 4px; }
 .theme-toggle button { width: 32px; padding: 0; display: grid; place-items: center; color: var(--text-2); }
 .theme-toggle svg { width: 16px; height: 16px; }
+.theme-toggle + .account { margin-left: -6px; }
+
+/* Account: Sign in button, or the signed-in initial with a sync dot. */
+.account { position: relative; display: flex; align-items: center; }
+button.account-bubble {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  font-size: 13px;
+  display: grid;
+  place-items: center;
+}
+button.account-bubble:hover:not(:disabled) { background: var(--accent-2); }
+.account-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--bg-2);
+  background: var(--good);
+}
+.account-dot.syncing { background: var(--info); }
+.account-dot.offline { background: var(--text-3); }
+.account-dot.error { background: var(--bad); }
+.account-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  width: min(420px, calc(100vw - 24px));
+  padding: 16px 18px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+}
+/* The sync section brings its own card; inside the popover it sits flat. */
+.account-pop > .card {
+  background: transparent !important;
+  border: none;
+  padding: 0;
+  margin: 0 !important;
+}
+.account-pop .row { flex-wrap: wrap; }
 
 .body { flex: 1; display: flex; min-height: 0; }
 
