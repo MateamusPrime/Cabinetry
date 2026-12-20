@@ -52,20 +52,30 @@ export const JOBS_TABLE = 'jobs';
 export function createSupabase(cfg: SyncConfig, fetchImpl?: FetchLike) {
   const doFetch: FetchLike = fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
 
+  // Defaults for configs built by hand (tests, older callers).
+  const authUrl = cfg.authUrl ?? `${cfg.url}/auth/v1`;
+  const separateAuth = cfg.separateAuth ?? false;
+
   async function call<T>(
     path: string,
     { token, ...init }: RequestInit & { token?: string } = {},
   ): Promise<T> {
+    // A separate sign-in service is reached directly, not through the API
+    // gateway: it has no use for the apikey header, and leaving it off keeps
+    // the browser's CORS check simple.
+    const isAuth = path.startsWith('/auth/v1/');
+    const direct = isAuth && separateAuth;
     const headers: Record<string, string> = {
-      apikey: cfg.anonKey,
+      ...(direct ? {} : { apikey: cfg.anonKey }),
       'Content-Type': 'application/json',
       ...(init.headers as Record<string, string> | undefined),
       Authorization: `Bearer ${token ?? cfg.anonKey}`,
     };
+    const target = isAuth ? `${authUrl}${path.slice('/auth/v1'.length)}` : `${cfg.url}${path}`;
 
     let res: Response;
     try {
-      res = await doFetch(`${cfg.url}${path}`, { ...init, headers });
+      res = await doFetch(target, { ...init, headers });
     } catch (e) {
       throw new NetworkError((e as Error).message || 'Network request failed');
     }

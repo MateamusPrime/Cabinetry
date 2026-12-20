@@ -132,6 +132,27 @@ It needs a Supabase instance (hosted or self-hosted). Setting one up:
 Each person only ever sees their own jobs; row level security in the
 migration enforces it on the server.
 
+### Cabinetry's own sign-in email (shared server)
+
+When Cabinetry shares a self-hosted Supabase with another app, sign-in emails
+come from that app's sender, with its subject and template, and its links go to
+that app. `supabase/oracle/setup-cabinetry-auth.sh` gives Cabinetry its own
+copy of the sign-in service on the same database (same accounts), with its own
+sender, subject lines and email (`public/auth-email/`, served by this site),
+and links that land on `/auth/confirm` here. It leaves the other app's sign-in
+service and the API gateway alone, and adds one route,
+`https://<api host>/cabinetry-auth/v1/`, to the server's Caddy config.
+
+1. Deploy this site first, so the email templates are live.
+2. On the server: `sudo bash setup-cabinetry-auth.sh --from noreply@yourdomain.com`.
+   The mail account the server already uses must be allowed to send from that
+   address (verify the domain with the mail provider).
+3. Build with `VITE_SUPABASE_AUTH_URL` set to the address it prints
+   (`https://<api host>/cabinetry-auth/v1`), then deploy.
+
+`--remove` takes it all back out; then drop `VITE_SUPABASE_AUTH_URL` from the
+build to return to the shared sign-in.
+
 ## The five tabs
 
 **3D Design** — pick cabinets and appliances from the library on the left, size

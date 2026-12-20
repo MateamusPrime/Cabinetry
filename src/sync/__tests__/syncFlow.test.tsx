@@ -373,7 +373,10 @@ describe('when the sync server has captcha protection on', () => {
     solve('stale');
     fireEvent.click(screen.getByText('Email me a sign-in link'));
     expect(await screen.findByText(/invalid-input-response/)).toBeTruthy();
-    expect(ts.reset).toHaveBeenCalledWith('w1');
-    expect((screen.getByText('Email me a sign-in link') as HTMLButtonElement).disabled).toBe(true);
+    // The reset runs in an effect after the error shows, so wait for it.
+    await waitFor(() => expect(ts.reset).toHaveBeenCalledWith('w1'));
+    await waitFor(() =>
+      expect((screen.getByText('Email me a sign-in link') as HTMLButtonElement).disabled).toBe(true),
+    );
   });
 });
