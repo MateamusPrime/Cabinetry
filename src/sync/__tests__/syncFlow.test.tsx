@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useProject } from '../../store/useProject';
 import { readJobs, writeJobs } from '../../store/jobLibrary';
 import { JobsPanel } from '../../components/JobsPanel';
+import { SyncSection } from '../../components/SyncSection';
+import { AccountMenu } from '../../components/AccountMenu';
 import { readLedger } from '../ledger';
 import { SESSION_KEY } from '../session';
 import { CAPTCHA_MISSING_MESSAGE, isSyncActive, resetSyncForTests, signInReturnAddress, useSync } from '../useSync';
@@ -20,7 +22,19 @@ const configure = () => {
   vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon-key');
 };
 
-/** Sign in through the Jobs panel, the way a person would. */
+/**
+ * The account panel (opened from the top bar) beside the Jobs panel, so a
+ * test can sign in and then watch jobs arrive in the library.
+ */
+const renderPanels = () =>
+  render(
+    <>
+      <SyncSection />
+      <JobsPanel onClose={() => {}} />
+    </>,
+  );
+
+/** Sign in through the account panel, the way a person would. */
 async function signInThroughPanel(email = 'matt@example.com') {
   fireEvent.change(screen.getByPlaceholderText('you@yourshop.com'), { target: { value: email } });
   fireEvent.click(screen.getByText('Email me a sign-in link'));
@@ -55,8 +69,14 @@ describe('with no sync server configured', () => {
     expect(useSync.getState().status).toBe('off');
     expect(isSyncActive()).toBe(false);
 
-    render(<JobsPanel onClose={() => {}} />);
+    render(
+      <>
+        <AccountMenu defaultOpen />
+        <JobsPanel onClose={() => {}} />
+      </>,
+    );
     expect(screen.queryByTestId('sync-section')).toBeNull();
+    expect(screen.queryByTestId('account-sign-in')).toBeNull();
     expect(screen.getByText(/use/).textContent).toContain('Save to library');
 
     fireEvent.click(screen.getByRole('button', { name: 'Save open job to library' }));
@@ -82,7 +102,7 @@ describe('with a sync server', () => {
     useProject.getState().newProject('Open Job');
 
     useSync.getState().init({ fetch: server.fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     expect(screen.getByTestId('sync-section').textContent).toContain('Sign in to keep your jobs in the cloud');
 
     await signInThroughPanel();
@@ -99,7 +119,7 @@ describe('with a sync server', () => {
     configure();
     const server = fakeSupabase();
     useSync.getState().init({ fetch: server.fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     await signInThroughPanel();
 
     const uid = [...server.rows.values()][0].user_id;
@@ -123,7 +143,7 @@ describe('with a sync server', () => {
     configure();
     const server = fakeSupabase();
     useSync.getState().init({ fetch: server.fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     await signInThroughPanel();
 
     const open = useProject.getState().project;
@@ -145,7 +165,7 @@ describe('with a sync server', () => {
     configure();
     const server = fakeSupabase();
     useSync.getState().init({ fetch: server.fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     await signInThroughPanel();
 
     server.setOffline(true);
@@ -170,7 +190,7 @@ describe('with a sync server', () => {
     configure();
     const server = fakeSupabase();
     useSync.getState().init({ fetch: server.fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     await signInThroughPanel();
 
     server.expireAccessTokens();
@@ -185,7 +205,7 @@ describe('with a sync server', () => {
     configure();
     const server = fakeSupabase();
     useSync.getState().init({ fetch: server.fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     await signInThroughPanel();
 
     server.revokeAll();
@@ -202,7 +222,7 @@ describe('with a sync server', () => {
     configure();
     const server = fakeSupabase();
     useSync.getState().init({ fetch: server.fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     await signInThroughPanel();
     cleanup();
 
@@ -264,7 +284,7 @@ describe('with a sync server', () => {
   it('shows a wrong code without signing in', async () => {
     configure();
     useSync.getState().init({ fetch: fakeSupabase().fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     fireEvent.change(screen.getByPlaceholderText('you@yourshop.com'), { target: { value: 'matt@example.com' } });
     fireEvent.click(screen.getByText('Email me a sign-in link'));
     fireEvent.change(await screen.findByPlaceholderText('123456'), { target: { value: '999999' } });
@@ -283,7 +303,7 @@ describe('with a sync server', () => {
     configure();
     const server = fakeSupabase();
     useSync.getState().init({ fetch: server.fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     await signInThroughPanel();
     fireEvent.click(screen.getByText('Sign out'));
     await waitFor(() => expect(useSync.getState().status).toBe('signedOut'));
@@ -295,7 +315,7 @@ describe('with a sync server', () => {
     configure();
     const server = fakeSupabase();
     useSync.getState().init({ fetch: server.fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     await signInThroughPanel();
     expect(writeJobs({})).toBeNull();
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
@@ -332,7 +352,7 @@ describe('when the sync server has captcha protection on', () => {
   it('says what is missing when the build has no Turnstile site key', async () => {
     configure();
     useSync.getState().init({ fetch: fakeSupabase({ captchaToken: 'good' }).fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     expect(screen.queryByTestId('turnstile')).toBeNull();
     fireEvent.change(screen.getByPlaceholderText('you@yourshop.com'), { target: { value: 'matt@example.com' } });
     fireEvent.click(screen.getByText('Email me a sign-in link'));
@@ -345,7 +365,7 @@ describe('when the sync server has captcha protection on', () => {
     const { ts, widgets, solve } = fakeTurnstile();
     const server = fakeSupabase({ captchaToken: 'good' });
     useSync.getState().init({ fetch: server.fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
 
     await waitFor(() => expect(ts.render).toHaveBeenCalledTimes(1));
     expect(widgets[0].opts.sitekey).toBe('site-key-1');
@@ -366,7 +386,7 @@ describe('when the sync server has captcha protection on', () => {
     vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'site-key-1');
     const { ts, solve } = fakeTurnstile();
     useSync.getState().init({ fetch: fakeSupabase({ captchaToken: 'good' }).fetch });
-    render(<JobsPanel onClose={() => {}} />);
+    renderPanels();
     await waitFor(() => expect(ts.render).toHaveBeenCalled());
     fireEvent.change(screen.getByPlaceholderText('you@yourshop.com'), { target: { value: 'matt@example.com' } });
 

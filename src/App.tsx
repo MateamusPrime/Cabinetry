@@ -24,7 +24,7 @@ import { findCollisions, layoutWarnings, runStatus } from './domain/geometry';
 import { formatFrac, money } from './domain/units';
 import { Field } from './components/Inputs';
 import { RunStatusBar } from './components/RunStatusBar';
-import { SyncBadge } from './components/SyncSection';
+import { AccountMenu } from './components/AccountMenu';
 import { useSync } from './sync/useSync';
 import { ThemeToggle } from './components/ThemeToggle';
 
@@ -75,7 +75,6 @@ export default function App() {
           <button className="sm" onClick={() => setJobsOpen(true)}>
             Jobs
           </button>
-          <SyncBadge />
         </div>
         <nav className="tabs" aria-label="Views">
           {TABS.map((t) => (
@@ -103,6 +102,7 @@ export default function App() {
         <div className="theme-toggle">
           <ThemeToggle />
         </div>
+        <AccountMenu />
       </header>
 
       <div className="body">

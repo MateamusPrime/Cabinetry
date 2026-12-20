@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { useProject } from '../store/useProject';
 import { money } from '../domain/units';
 import { useSync } from '../sync/useSync';
-import { SyncSection } from './SyncSection';
 
 /**
  * The job library. Every project is a job you can come back to, which is the
@@ -56,8 +55,6 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
           <h2>Jobs</h2>
           <button className="ghost sm" onClick={onClose}>Close</button>
         </div>
-
-        <SyncSection />
 
         {error && <div className="alert bad">{error}</div>}
 
