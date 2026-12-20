@@ -154,14 +154,14 @@ export function NestingView() {
 
   return (
     <div>
-      <div className="between" style={{ marginBottom: 14 }}>
+      <div className="page-head">
         <div>
-          <h2>Cut Diagrams</h2>
+          <h2>Cut diagrams</h2>
           <div className="field-hint">
             {totalSheets} sheets · guillotine layout, every cut runs edge to edge · kerf {formatFrac(project.defaults.kerf, 32)}"
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div className="page-tools">
           {totalSheets > 0 && (
             <button className="sm" onClick={exportAll} title="Every sheet as a DXF file, in one zip, for a CNC router or panel saw">
               Export DXF (.zip)
