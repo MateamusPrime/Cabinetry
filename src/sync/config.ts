@@ -22,3 +22,16 @@ export function syncConfig(): SyncConfig | null {
   if (!url || !anonKey) return null;
   return { url: url.replace(/\/+$/, ''), anonKey };
 }
+
+/**
+ * Cloudflare Turnstile site key for the sign-in form, or null.
+ *
+ * Needed only when the Supabase auth server has captcha protection switched
+ * on: then every sign-in email request has to carry a Turnstile token, and
+ * the server rejects it with "no captcha_token found" otherwise. The site key
+ * is public (it ships in the page); the matching secret stays on the server.
+ */
+export function turnstileSiteKey(): string | null {
+  const env = import.meta.env as Record<string, string | undefined>;
+  return env.VITE_TURNSTILE_SITE_KEY?.trim() || null;
+}

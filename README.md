@@ -102,14 +102,27 @@ It needs a Supabase instance (hosted or self-hosted). Setting one up:
 1. Create the `cabinetry` schema and its `jobs` table with
    `supabase/migrations/20261205000000_cabinetry_schema.sql`. It touches
    nothing outside that schema, so it can share an instance with another app.
-   On a self-hosted docker setup, `supabase/oracle/setup-cabinetry.sh` applies
-   it, adds `cabinetry` to the API's exposed schemas, and prints the two values
-   below. On hosted Supabase, run the SQL in the SQL editor and add
+   On a self-hosted docker setup, run `sudo bash supabase/oracle/setup-cabinetry.sh`
+   on the server: it applies the migration, adds `cabinetry` to the API's
+   exposed schemas, and prints the two values below. It needs sudo because the
+   Supabase `.env` (for example `/srv/supabase/.env`) is usually readable only
+   by root. On hosted Supabase, run the SQL in the SQL editor and add
    `cabinetry` under API settings, Exposed schemas.
 2. Add the address Cabinetry is served from to the instance's allowed redirect
-   URLs, so the emailed link comes back to the app.
+   URLs, so the emailed link comes back to the app. Self-hosted, that is
+   `ADDITIONAL_REDIRECT_URLS` (comma separated) in the same root-only `.env`:
+   edit it with `sudo nano /srv/supabase/.env`, then recreate the auth
+   service (`sudo docker compose up -d --no-deps auth` in that folder). The
+   setup script prints the exact command for your server. Hosted, it is under
+   Authentication, URL Configuration.
 3. Build with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` set (see
    `.env.example`).
+4. Only if the instance has captcha protection on (sign-in fails with
+   "captcha protection: request disallowed"): also build with
+   `VITE_TURNSTILE_SITE_KEY`, the site key of the Cloudflare Turnstile widget
+   whose secret the Supabase auth server uses, and add the Cabinetry address
+   to that widget's hostnames in Cloudflare. The sign-in form then shows the
+   Turnstile check and sends its token with the email request.
 
 Each person only ever sees their own jobs; row level security in the
 migration enforces it on the server.
