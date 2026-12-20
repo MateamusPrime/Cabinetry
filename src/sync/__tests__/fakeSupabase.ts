@@ -34,6 +34,7 @@ export function fakeSupabase(opts: { captchaToken?: string } = {}) {
   const tokens = new Map<string, string>(); // access token -> user id
   const refreshTokens = new Map<string, string>();
   const users = new Map<string, string>(); // email -> id
+  const tokenHashes = new Map<string, string>(); // emailed link token hash -> email
   let tick = Date.parse('2026-12-01T00:00:00Z');
   let n = 0;
   const calls: { method: string; path: string; body: unknown; headers: Record<string, string> }[] = [];
@@ -76,7 +77,14 @@ export function fakeSupabase(opts: { captchaToken?: string } = {}) {
         return json(200, {});
       }
       case 'POST /auth/v1/verify': {
-        const { email, token } = body as { email: string; token: string };
+        const { email, token, token_hash: hash } = body as { email: string; token: string; token_hash?: string };
+        if (hash !== undefined) {
+          // A link token hash works once, like the real thing.
+          const owner = tokenHashes.get(hash);
+          tokenHashes.delete(hash);
+          if (!owner) return json(403, { msg: 'Email link is invalid or has expired' });
+          return json(200, issue(users.get(owner)!, owner));
+        }
         if (token !== '123456' || !users.has(email)) return json(403, { msg: 'Token has expired or is invalid' });
         return json(200, issue(users.get(email)!, email));
       }
@@ -127,6 +135,13 @@ export function fakeSupabase(opts: { captchaToken?: string } = {}) {
     calls,
     setOffline: (v: boolean) => {
       offline = v;
+    },
+    /** The token hash a sign-in email to this address would carry. */
+    linkTokenHash: (email: string) => {
+      if (!users.has(email)) users.set(email, `user-${users.size + 1}`);
+      const hash = `pkce_${tokenHashes.size + 1}_${email.length}`;
+      tokenHashes.set(hash, email);
+      return hash;
     },
     /** Make every access token stop working, as if they all expired. */
     expireAccessTokens: () => tokens.clear(),

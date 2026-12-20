@@ -100,6 +100,33 @@ export function resetSyncForTests(): void {
   });
 }
 
+/** Link types a sign-in email can carry; anything else is not ours to verify. */
+const TOKEN_HASH_TYPES = new Set(['email', 'magiclink', 'signup']);
+
+/** Where a sign-in link should land: this page, with no trailing slash. */
+export const CONFIRM_PATH = '/auth/confirm';
+export function signInReturnAddress(loc: Pick<Location, 'origin' | 'pathname'> = location): string {
+  const path = loc.pathname === CONFIRM_PATH ? '' : loc.pathname.replace(/\/+$/, '');
+  return loc.origin + path;
+}
+
+/**
+ * A `?token_hash=…&type=…` sign-in link in the address, if there is one.
+ * Taken out of the address straight away, like the tokens in a fragment.
+ */
+function takeTokenHashFromAddress(): { tokenHash: string; type: string } | null {
+  if (typeof location === 'undefined') return null;
+  const params = new URLSearchParams(location.search);
+  const tokenHash = params.get('token_hash');
+  if (!tokenHash) return null;
+  const type = params.get('type') || 'email';
+  for (const k of ['token_hash', 'type', 'next', 'redirect_to']) params.delete(k);
+  const rest = params.toString();
+  const path = location.pathname === CONFIRM_PATH ? '/' : location.pathname;
+  history.replaceState(null, '', path + (rest ? `?${rest}` : '') + location.hash);
+  return { tokenHash, type };
+}
+
 const errorText = (e: unknown) =>
   e instanceof NetworkError
     ? 'Could not reach the sync server. Check the connection and try again.'
@@ -206,7 +233,20 @@ export const useSync = create<SyncState>((set, get) => {
       // them out of the address bar straight away so they are not left
       // sitting in history or copied along with a link.
       const hash = typeof location !== 'undefined' ? location.hash : '';
-      if (/access_token=|error_description=/.test(hash)) {
+      const fromLink = takeTokenHashFromAddress();
+      if (fromLink) {
+        set({ status: session ? 'idle' : 'signedOut' });
+        if (!TOKEN_HASH_TYPES.has(fromLink.type)) {
+          set({ message: 'That link is not a sign-in link for this app.' });
+        } else {
+          api
+            .verifyTokenHash(fromLink.tokenHash, fromLink.type)
+            .then((s) => startSession(s))
+            .catch((e) =>
+              set({ status: session ? 'idle' : 'signedOut', message: `Sign-in failed: ${errorText(e)}` }),
+            );
+        }
+      } else if (/access_token=|error_description=/.test(hash)) {
         history.replaceState(null, '', location.pathname + location.search);
         set({ status: session ? 'idle' : 'signedOut' });
         api
@@ -241,7 +281,7 @@ export const useSync = create<SyncState>((set, get) => {
       const addr = email.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) return 'Enter a full email address.';
       try {
-        await api.sendSignInEmail(addr, location.origin + location.pathname, captchaToken);
+        await api.sendSignInEmail(addr, signInReturnAddress(), captchaToken);
         set({ codeSentTo: addr, message: null });
         return null;
       } catch (e) {

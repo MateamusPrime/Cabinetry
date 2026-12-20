@@ -130,6 +130,18 @@ export function createSupabase(cfg: SyncConfig, fetchImpl?: FetchLike) {
         }),
       ),
 
+    /**
+     * Sign in from a link that carries a token hash (`?token_hash=…&type=…`),
+     * the form custom email templates use instead of the API's own link.
+     */
+    verifyTokenHash: async (tokenHash: string, type: string) =>
+      toSession(
+        await call<TokenResponse>('/auth/v1/verify', {
+          method: 'POST',
+          body: JSON.stringify({ type, token_hash: tokenHash }),
+        }),
+      ),
+
     refresh: async (refreshToken: string) =>
       toSession(
         await call<TokenResponse>('/auth/v1/token?grant_type=refresh_token', {
