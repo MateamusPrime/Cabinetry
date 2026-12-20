@@ -24,7 +24,12 @@ export class MemoryStore implements KeyValueStore {
   }
 }
 
-export function fakeSupabase() {
+/**
+ * `captchaToken`: when set, the server has captcha protection on, as a
+ * self-hosted GoTrue with Turnstile does, and only sends sign-in emails for
+ * requests that carry that token.
+ */
+export function fakeSupabase(opts: { captchaToken?: string } = {}) {
   const rows = new Map<string, Row>();
   const tokens = new Map<string, string>(); // access token -> user id
   const refreshTokens = new Map<string, string>();
@@ -62,6 +67,11 @@ export function fakeSupabase() {
     switch (`${method} ${url.pathname}`) {
       case 'POST /auth/v1/otp': {
         const email = (body as { email: string }).email;
+        if (opts.captchaToken) {
+          const sent = (body as { gotrue_meta_security?: { captcha_token?: string } }).gotrue_meta_security?.captcha_token;
+          if (!sent) return json(400, { code: 400, msg: 'captcha protection: request disallowed (no captcha_token found)' });
+          if (sent !== opts.captchaToken) return json(400, { code: 400, msg: 'captcha protection: request disallowed (invalid-input-response)' });
+        }
         if (!users.has(email)) users.set(email, `user-${users.size + 1}`);
         return json(200, {});
       }

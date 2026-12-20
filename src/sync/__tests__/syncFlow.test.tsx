@@ -6,7 +6,7 @@ import { readJobs, writeJobs } from '../../store/jobLibrary';
 import { JobsPanel } from '../../components/JobsPanel';
 import { readLedger } from '../ledger';
 import { SESSION_KEY } from '../session';
-import { isSyncActive, resetSyncForTests, useSync } from '../useSync';
+import { CAPTCHA_MISSING_MESSAGE, isSyncActive, resetSyncForTests, useSync } from '../useSync';
 import { fakeSupabase } from './fakeSupabase';
 
 /**
@@ -268,5 +268,75 @@ describe('with a sync server', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save open job to library' }));
     expect(screen.getByText(/Browser storage is full/)).toBeTruthy();
+  });
+});
+
+describe('when the sync server has captcha protection on', () => {
+  /** A stand-in for Cloudflare's Turnstile script, so no network is needed. */
+  function fakeTurnstile() {
+    const widgets: { el: HTMLElement; opts: Record<string, unknown> }[] = [];
+    const ts = {
+      render: vi.fn((el: HTMLElement, opts: Record<string, unknown>) => {
+        widgets.push({ el, opts });
+        return `w${widgets.length}`;
+      }),
+      reset: vi.fn(),
+      remove: vi.fn(),
+    };
+    window.turnstile = ts;
+    const solve = (token: string) => act(() => (widgets.at(-1)!.opts.callback as (t: string) => void)(token));
+    return { ts, widgets, solve };
+  }
+
+  afterEach(() => {
+    delete window.turnstile;
+  });
+
+  it('says what is missing when the build has no Turnstile site key', async () => {
+    configure();
+    useSync.getState().init({ fetch: fakeSupabase({ captchaToken: 'good' }).fetch });
+    render(<JobsPanel onClose={() => {}} />);
+    expect(screen.queryByTestId('turnstile')).toBeNull();
+    fireEvent.change(screen.getByPlaceholderText('you@yourshop.com'), { target: { value: 'matt@example.com' } });
+    fireEvent.click(screen.getByText('Email me a sign-in link'));
+    expect(await screen.findByText(CAPTCHA_MISSING_MESSAGE)).toBeTruthy();
+  });
+
+  it('shows the Turnstile check and sends its token with the sign-in email', async () => {
+    configure();
+    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'site-key-1');
+    const { ts, widgets, solve } = fakeTurnstile();
+    const server = fakeSupabase({ captchaToken: 'good' });
+    useSync.getState().init({ fetch: server.fetch });
+    render(<JobsPanel onClose={() => {}} />);
+
+    await waitFor(() => expect(ts.render).toHaveBeenCalledTimes(1));
+    expect(widgets[0].opts.sitekey).toBe('site-key-1');
+    fireEvent.change(screen.getByPlaceholderText('you@yourshop.com'), { target: { value: 'matt@example.com' } });
+    const send = screen.getByText('Email me a sign-in link') as HTMLButtonElement;
+    expect(send.disabled).toBe(true);
+
+    solve('good');
+    expect(send.disabled).toBe(false);
+    fireEvent.click(send);
+    await screen.findByPlaceholderText('123456');
+    const otp = server.calls.find((c) => c.path.startsWith('/auth/v1/otp'))!;
+    expect(otp.body).toMatchObject({ gotrue_meta_security: { captcha_token: 'good' } });
+  });
+
+  it('gets a fresh check after a rejected token, since each works once', async () => {
+    configure();
+    vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'site-key-1');
+    const { ts, solve } = fakeTurnstile();
+    useSync.getState().init({ fetch: fakeSupabase({ captchaToken: 'good' }).fetch });
+    render(<JobsPanel onClose={() => {}} />);
+    await waitFor(() => expect(ts.render).toHaveBeenCalled());
+    fireEvent.change(screen.getByPlaceholderText('you@yourshop.com'), { target: { value: 'matt@example.com' } });
+
+    solve('stale');
+    fireEvent.click(screen.getByText('Email me a sign-in link'));
+    expect(await screen.findByText(/invalid-input-response/)).toBeTruthy();
+    expect(ts.reset).toHaveBeenCalledWith('w1');
+    expect((screen.getByText('Email me a sign-in link') as HTMLButtonElement).disabled).toBe(true);
   });
 });

@@ -15,6 +15,16 @@ describe('Supabase client', () => {
     expect(call.headers.apikey).toBe('anon-key');
   });
 
+  it('sends the captcha token the way GoTrue reads it', async () => {
+    const server = fakeSupabase({ captchaToken: 'ts-token' });
+    await createSupabase(cfg, server.fetch).sendSignInEmail('matt@example.com', 'https://cab.example.test/', 'ts-token');
+    expect(server.calls[0].body).toEqual({
+      email: 'matt@example.com',
+      create_user: true,
+      gotrue_meta_security: { captcha_token: 'ts-token' },
+    });
+  });
+
   it('signs in with the emailed code', async () => {
     const server = fakeSupabase();
     const api = createSupabase(cfg, server.fetch);

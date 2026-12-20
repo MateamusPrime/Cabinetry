@@ -1,5 +1,7 @@
 import { useState } from 'react';
+import { turnstileSiteKey } from '../sync/config';
 import { useSync } from '../sync/useSync';
+import { Turnstile } from './Turnstile';
 
 const STATUS_TEXT: Record<string, string> = {
   idle: 'Synced',
@@ -28,6 +30,9 @@ export function SyncSection() {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [siteKey] = useState(turnstileSiteKey);
+  const [captcha, setCaptcha] = useState<string | null>(null);
+  const [captchaRound, setCaptchaRound] = useState(0);
 
   if (status === 'off') return null;
 
@@ -88,11 +93,24 @@ export function SyncSection() {
                 />
               </label>
               <div style={{ flex: '0 0 auto', paddingBottom: 9 }}>
-                <button disabled={busy || !addr.trim()} onClick={() => run(() => sendLink(addr))}>
+                <button
+                  disabled={busy || !addr.trim() || (!!siteKey && !captcha)}
+                  onClick={() =>
+                    run(async () => {
+                      const result = await sendLink(addr, captcha ?? undefined);
+                      // A Turnstile token works once, so get a fresh one for the next try.
+                      if (siteKey) setCaptchaRound((n) => n + 1);
+                      return result;
+                    })
+                  }
+                >
                   Email me a sign-in link
                 </button>
               </div>
             </div>
+            {siteKey && (
+              <Turnstile siteKey={siteKey} onToken={setCaptcha} onError={setError} resetKey={captchaRound} />
+            )}
           </>
         )}
       </div>

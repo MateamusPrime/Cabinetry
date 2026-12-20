@@ -27,7 +27,8 @@ interface SyncState {
 
   /** Start sync for this page. Returns a cleanup for the listeners it adds. */
   init: (opts?: { fetch?: (input: string, init?: RequestInit) => Promise<Response> }) => () => void;
-  sendLink: (email: string) => Promise<string | null>;
+  /** `captchaToken`: the Turnstile token, when the sign-in form shows one. */
+  sendLink: (email: string, captchaToken?: string) => Promise<string | null>;
   verifyCode: (code: string) => Promise<string | null>;
   cancelSignIn: () => void;
   signOut: () => Promise<void>;
@@ -35,6 +36,9 @@ interface SyncState {
 }
 
 const OFFLINE_MESSAGE = 'Offline. Changes stay in this browser and sync when the connection is back.';
+export const CAPTCHA_MISSING_MESSAGE =
+  'The sync server asks for a captcha check before it sends sign-in emails, and this copy of the app ' +
+  'has no Turnstile site key. Set VITE_TURNSTILE_SITE_KEY in the build and deploy again.';
 const EXPIRED_MESSAGE = 'Your sign-in has expired. Sign in again to keep syncing.';
 /** How often an open page checks for changes made elsewhere. */
 export const POLL_MS = 120_000;
@@ -232,15 +236,16 @@ export const useSync = create<SyncState>((set, get) => {
       };
     },
 
-    sendLink: async (email) => {
+    sendLink: async (email, captchaToken) => {
       if (!api) return 'Cloud sync is not set up for this copy of the app.';
       const addr = email.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) return 'Enter a full email address.';
       try {
-        await api.sendSignInEmail(addr, location.origin + location.pathname);
+        await api.sendSignInEmail(addr, location.origin + location.pathname, captchaToken);
         set({ codeSentTo: addr, message: null });
         return null;
       } catch (e) {
+        if (!captchaToken && e instanceof SupabaseError && /captcha/i.test(e.message)) return CAPTCHA_MISSING_MESSAGE;
         return errorText(e);
       }
     },

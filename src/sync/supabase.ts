@@ -107,11 +107,18 @@ export function createSupabase(cfg: SyncConfig, fetchImpl?: FetchLike) {
     call<{ id: string; email?: string }>('/auth/v1/user', { method: 'GET', token: accessToken });
 
   return {
-    /** Email a sign-in link (and code, if the email template includes one). */
-    sendSignInEmail: (email: string, redirectTo: string) =>
+    /**
+     * Email a sign-in link (and code, if the email template includes one).
+     * `captchaToken` is the Turnstile token, for servers with captcha on.
+     */
+    sendSignInEmail: (email: string, redirectTo: string, captchaToken?: string) =>
       call<unknown>(`/auth/v1/otp?redirect_to=${encodeURIComponent(redirectTo)}`, {
         method: 'POST',
-        body: JSON.stringify({ email, create_user: true }),
+        body: JSON.stringify({
+          email,
+          create_user: true,
+          ...(captchaToken ? { gotrue_meta_security: { captcha_token: captchaToken } } : {}),
+        }),
       }).then(() => undefined),
 
     /** Sign in with the six-digit code from the email. */
