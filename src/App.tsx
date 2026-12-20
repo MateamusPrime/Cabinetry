@@ -26,6 +26,7 @@ import { Field } from './components/Inputs';
 import { RunStatusBar } from './components/RunStatusBar';
 import { SyncBadge } from './components/SyncSection';
 import { useSync } from './sync/useSync';
+import { ThemeToggle } from './components/ThemeToggle';
 
 // Three.js is roughly three quarters of the bundle. Splitting it out keeps
 // the cut list and estimate views loading without the 3D engine.
@@ -33,8 +34,8 @@ const Scene3D = lazy(() => import('./components/Scene3D').then((m) => ({ default
 
 const TABS: { id: ViewMode; label: string }[] = [
   { id: 'design', label: '3D Design' },
-  { id: 'cutlist', label: 'Cut List' },
-  { id: 'nesting', label: 'Cut Diagrams' },
+  { id: 'cutlist', label: 'Cut list' },
+  { id: 'nesting', label: 'Cut diagrams' },
   { id: 'estimate', label: 'Estimate' },
   { id: 'settings', label: 'Settings' },
 ];
@@ -64,30 +65,45 @@ export default function App() {
   return (
     <div className="app">
       {jobsOpen && <JobsPanel onClose={() => setJobsOpen(false)} />}
-      <div className="topbar">
+      <header className="topbar">
         <div className="brand">
-          <strong>CABINETRY</strong>
-          <span className="dim-text">{project.name}</span>
+          <BrandMark />
+          <span className="brand-name">Cabinetry</span>
         </div>
-        <button className="sm" onClick={() => setJobsOpen(true)}>
-          Jobs
-        </button>
-        <SyncBadge />
-        {est && project.cabinets.length > 0 && (
-          <div className="dim-text mono" style={{ fontSize: 11 }}>
-            {project.cabinets.filter((c) => !c.excluded).length} cabinets ·{' '}
-            {(linearFeet(project.cabinets).base + linearFeet(project.cabinets).wall + linearFeet(project.cabinets).tall).toFixed(1)} lf ·{' '}
-            <span style={{ color: 'var(--accent-2)' }}>{money(est.clientTotal)}</span>
-          </div>
-        )}
-        <div className="tabs">
+        <div className="job">
+          <span className="job-name" title={project.name}>{project.name}</span>
+          <button className="sm" onClick={() => setJobsOpen(true)}>
+            Jobs
+          </button>
+          <SyncBadge />
+        </div>
+        <nav className="tabs" aria-label="Views">
           {TABS.map((t) => (
-            <button key={t.id} className={`tab${view === t.id ? ' active' : ''}`} onClick={() => setView(t.id)}>
+            <button
+              key={t.id}
+              className={`tab${view === t.id ? ' active' : ''}`}
+              aria-current={view === t.id ? 'page' : undefined}
+              onClick={() => setView(t.id)}
+            >
               {t.label}
             </button>
           ))}
+        </nav>
+        {est && project.cabinets.length > 0 && (
+          <div className="job-stats">
+            <span>
+              <b>{project.cabinets.filter((c) => !c.excluded).length}</b> cabinets
+            </span>
+            <span>
+              <b>{(linearFeet(project.cabinets).base + linearFeet(project.cabinets).wall + linearFeet(project.cabinets).tall).toFixed(1)}</b> lin ft
+            </span>
+            <span className="price">{money(est.clientTotal)}</span>
+          </div>
+        )}
+        <div className="theme-toggle">
+          <ThemeToggle />
         </div>
-      </div>
+      </header>
 
       <div className="body">
         {view === 'design' && <LeftPanel />}
@@ -178,19 +194,21 @@ function LeftPanel() {
       <RunStatusBar wallId={activeWallId ?? project.room.walls[0]?.id ?? ''} />
 
       <div className="section-title">Add a Cabinet</div>
-      <div style={{ display: 'flex', gap: 3, marginBottom: 8, flexWrap: 'wrap' }}>
+      <div className="segmented full" role="group" aria-label="Cabinet type" style={{ marginBottom: 8 }}>
         {(['all', 'base', 'wall', 'tall', 'vanity'] as const).map((f) => (
-          <button key={f} className={filter === f ? 'primary sm' : 'sm ghost'} onClick={() => setFilter(f)}>
+          <button key={f} aria-pressed={filter === f} onClick={() => setFilter(f)}>
             {f === 'all' ? 'All' : f[0].toUpperCase() + f.slice(1)}
           </button>
         ))}
       </div>
-      {presets.map((p) => (
-        <button key={p.key} className="preset-btn" onClick={() => addCabinet(p.key)}>
-          {p.label}
-          <small>{p.description}</small>
-        </button>
-      ))}
+      <div className="preset-list">
+        {presets.map((p) => (
+          <button key={p.key} className="preset-btn" onClick={() => addCabinet(p.key)}>
+            {p.label}
+            <small>{p.description}</small>
+          </button>
+        ))}
+      </div>
 
       <div className="section-title">Add an Appliance</div>
       <div className="field-hint" style={{ marginBottom: 6 }}>
@@ -395,14 +413,17 @@ function DesignViewport() {
       </div>
 
       <div className="viewport-overlay">
-        <button className={mode === '3d' ? 'primary sm' : 'sm'} onClick={() => setMode('3d')}>3D</button>
-        <button className={mode === 'plan' ? 'primary sm' : 'sm'} onClick={() => setMode('plan')}>Plan</button>
-        <button className={showDimensions ? 'primary sm' : 'sm'} onClick={toggleDimensions}>
+        <div className="segmented" role="group" aria-label="View">
+          <button aria-pressed={mode === '3d'} onClick={() => setMode('3d')}>3D</button>
+          <button aria-pressed={mode === 'plan'} onClick={() => setMode('plan')}>Plan</button>
+        </div>
+        <span className="divider" />
+        <button className="sm toggle" aria-pressed={showDimensions} onClick={toggleDimensions}>
           {showDimensions ? 'Hide dims' : 'Show dims'}
         </button>
         {mode === '3d' && (
           <>
-            <button className="sm" onClick={toggleDoors}>
+            <button className="sm toggle" aria-pressed={showDoors} onClick={toggleDoors}>
               {showDoors ? 'Hide doors' : 'Show doors'}
             </button>
             <select
@@ -426,62 +447,41 @@ function DesignViewport() {
         )}
       </div>
 
-      {collisions.length > 0 && (
-        <div style={{ position: 'absolute', top: 10, right: 12, zIndex: 5, maxWidth: 320 }}>
-          <div className="alert bad" style={{ marginBottom: 0 }}>
-            <strong>
-              {collisions.length} overlap{collisions.length === 1 ? '' : 's'} — these occupy the same space
-            </strong>
-            <div style={{ fontSize: 11, marginTop: 3 }}>
-              {collisions.slice(0, 4).map((c, i) => (
-                <div key={i}>
-                  {c.aName} ↔ {c.bName}
-                </div>
-              ))}
-              {collisions.length > 4 && <div>…and {collisions.length - 4} more</div>}
+      {(collisions.length > 0 || clearances.length > 0) && (
+        <div className="viewport-alerts">
+          {collisions.length > 0 && (
+            <div className="alert bad">
+              <strong>
+                {collisions.length} overlap{collisions.length === 1 ? '' : 's'}: these occupy the same space
+              </strong>
+              <div style={{ fontSize: 12, marginTop: 3 }}>
+                {collisions.slice(0, 4).map((c, i) => (
+                  <div key={i}>
+                    {c.aName} ↔ {c.bName}
+                  </div>
+                ))}
+                {collisions.length > 4 && <div>…and {collisions.length - 4} more</div>}
+              </div>
+              <button className="sm" style={{ marginTop: 8 }} onClick={autoArrange}>
+                Re-flow runs to fix
+              </button>
             </div>
-            <button className="sm" style={{ marginTop: 7 }} onClick={autoArrange}>
-              Re-flow runs to fix
-            </button>
-          </div>
-        </div>
-      )}
-
-      {clearances.length > 0 && (
-        <div
-          style={{
-            position: 'absolute',
-            top: collisions.length > 0 ? 128 : 10,
-            right: 12,
-            zIndex: 5,
-            maxWidth: 320,
-          }}
-        >
-          <div className="alert warn" style={{ marginBottom: 0 }}>
-            <strong>Clearance</strong>
-            <ul style={{ fontSize: 11 }}>
-              {clearances.slice(0, 3).map((w, i) => (
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
-          </div>
+          )}
+          {clearances.length > 0 && (
+            <div className="alert warn">
+              <strong>Clearance</strong>
+              <ul style={{ fontSize: 12 }}>
+                {clearances.slice(0, 3).map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 
       {mode === '3d' && project.room.walls.length > 0 && (
-        <div
-          style={{
-            position: 'absolute',
-            bottom: 10,
-            right: 12,
-            zIndex: 5,
-            background: 'rgba(20, 22, 26, 0.85)',
-            border: '1px solid var(--line)',
-            borderRadius: 'var(--radius)',
-            padding: '7px 9px',
-            backdropFilter: 'blur(6px)',
-          }}
-        >
+        <div className="viewport-float" style={{ bottom: 12, right: 12 }}>
           <div className="field-hint" style={{ marginBottom: 5 }}>
             Show walls
           </div>
@@ -489,7 +489,9 @@ function DesignViewport() {
             {project.room.walls.map((w, i) => (
               <button
                 key={w.id}
-                className={w.hidden ? 'sm ghost' : 'primary sm'}
+                className="sm toggle"
+                aria-pressed={!w.hidden}
+                style={{ minWidth: 30 }}
                 onClick={() => toggleWallHidden(w.id)}
                 title={w.hidden ? `Wall ${i + 1} is hidden` : `Hide wall ${i + 1} to see past it`}
               >
@@ -518,7 +520,9 @@ function DesignViewport() {
                 {(project.barTops ?? []).map((b, i) => (
                   <button
                     key={b.id}
-                    className={b.hidden ? 'sm ghost' : 'primary sm'}
+                    className="sm toggle"
+                    aria-pressed={!b.hidden}
+                    style={{ minWidth: 30 }}
                     onClick={() => toggleBarTopHidden(b.id)}
                     title={b.hidden ? `${b.name} is hidden` : `Hide ${b.name} to see the run behind it`}
                   >
@@ -532,7 +536,9 @@ function DesignViewport() {
       )}
 
       <div className="viewport-legend">
-        {mode === '3d' ? 'Drag to orbit · scroll to zoom · right-drag to pan · click a cabinet to edit' : 'Click a cabinet to edit · grid squares are 12"'}
+        {mode === '3d'
+          ? 'Drag to orbit, scroll to zoom, right-drag to pan. Click a cabinet to edit it.'
+          : 'Click a cabinet to edit it. Grid squares are 12".'}
       </div>
     </div>
   );
@@ -622,5 +628,17 @@ function ProjectOverview({ onPick }: { onPick: (id: string) => void }) {
         ))}
       </div>
     </div>
+  );
+}
+
+/** The cabinet mark from the favicon: a tall door beside a wall box over a drawer. */
+function BrandMark() {
+  return (
+    <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="7" style={{ fill: 'var(--accent)' }} />
+      <rect x="6" y="6" width="8.5" height="20" rx="1.2" style={{ fill: 'var(--on-accent)' }} />
+      <rect x="17" y="6" width="9" height="11" rx="1.2" style={{ fill: 'var(--on-accent)' }} />
+      <rect x="17" y="19.5" width="9" height="6.5" rx="1.2" style={{ fill: 'var(--on-accent)' }} opacity="0.6" />
+    </svg>
   );
 }

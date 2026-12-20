@@ -44,25 +44,15 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        background: 'rgba(8, 9, 11, 0.72)',
-        zIndex: 50,
-        display: 'flex',
-        alignItems: 'flex-start',
-        justifyContent: 'center',
-        padding: '48px 20px',
-      }}
-      onClick={onClose}
-    >
+    <div className="modal-scrim" onClick={onClose}>
       <div
-        className="card"
-        style={{ width: 'min(760px, 100%)', maxHeight: '100%', overflowY: 'auto', marginBottom: 0 }}
+        className="card modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Jobs"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="between" style={{ marginBottom: 12 }}>
+        <div className="between modal-head">
           <h2>Jobs</h2>
           <button className="ghost sm" onClick={onClose}>Close</button>
         </div>
@@ -111,7 +101,7 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
             <span>Client</span>
             <input value={newClient} onChange={(e) => setNewClient(e.target.value)} placeholder="Dave Miller" />
           </label>
-          <div style={{ flex: '0 0 auto', paddingBottom: 9 }}>
+          <div style={{ flex: '0 0 auto', paddingBottom: 10 }}>
             <button
               disabled={!newName.trim()}
               onClick={() => {
