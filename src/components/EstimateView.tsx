@@ -66,20 +66,23 @@ export function EstimateView() {
 
   return (
     <div>
-      <div className="between" style={{ marginBottom: 14 }}>
+      <div className="page-head">
         <div>
           <h2>Estimate</h2>
           <div className="field-hint">
             {totalLf.toFixed(1)} linear feet · {money(est.clientTotal / Math.max(totalLf, 0.01))} per linear foot
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button className={mode === 'internal' ? 'primary sm' : 'sm'} onClick={() => setMode('internal')}>
-            Internal cost
-          </button>
-          <button className={mode === 'client' ? 'primary sm' : 'sm'} onClick={() => setMode('client')}>
-            Client quote
-          </button>
+        <div className="page-tools">
+          <div className="segmented" role="group" aria-label="Estimate view">
+            <button aria-pressed={mode === 'internal'} onClick={() => setMode('internal')}>
+              Internal cost
+            </button>
+            <button aria-pressed={mode === 'client'} onClick={() => setMode('client')}>
+              Client quote
+            </button>
+          </div>
+          <span className="tool-divider" />
           <button className="sm" onClick={() => window.print()}>Print</button>
         </div>
       </div>

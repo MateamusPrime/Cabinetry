@@ -92,23 +92,31 @@ export function CutListView() {
 
   return (
     <div>
-      <div className="between" style={{ marginBottom: 14 }}>
+      <div className="page-head">
         <div>
-          <h2>Cut List</h2>
+          <h2>Cut list</h2>
           <div className="field-hint">
             {totalPieces} pieces across {rows.length} unique sizes · {project.cabinets.filter((c) => !c.excluded).length} cabinets
           </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button className={groupBy === 'material' ? 'primary sm' : 'sm'} onClick={() => setGroupBy('material')}>
-            By material
-          </button>
-          <button className={groupBy === 'cabinet' ? 'primary sm' : 'sm'} onClick={() => setGroupBy('cabinet')}>
-            By cabinet
-          </button>
-          <button className="sm" onClick={() => setDecimals(!decimals)}>
-            {decimals ? 'Fractions' : 'Decimals'}
-          </button>
+        <div className="page-tools">
+          <div className="segmented" role="group" aria-label="Group parts">
+            <button aria-pressed={groupBy === 'material'} onClick={() => setGroupBy('material')}>
+              By material
+            </button>
+            <button aria-pressed={groupBy === 'cabinet'} onClick={() => setGroupBy('cabinet')}>
+              By cabinet
+            </button>
+          </div>
+          <div className="segmented" role="group" aria-label="Number format">
+            <button aria-pressed={!decimals} onClick={() => setDecimals(false)}>
+              Fractions
+            </button>
+            <button aria-pressed={decimals} onClick={() => setDecimals(true)}>
+              Decimals
+            </button>
+          </div>
+          <span className="tool-divider" />
           <button className="sm" onClick={exportCsv}>Export CSV</button>
           <button className="sm" onClick={() => window.print()}>Print</button>
         </div>
@@ -132,7 +140,7 @@ export function CutListView() {
             const area = list.reduce((a, r) => a + sqFt(r.length, r.width) * r.qty, 0);
             return (
               <div className="card" key={materialId}>
-                <div className="between" style={{ marginBottom: 8 }}>
+                <div className="card-head">
                   <h3>{mat?.name ?? materialId}</h3>
                   <span className="field-hint">
                     {pieces} pieces · {area.toFixed(1)} sq ft
@@ -164,8 +172,8 @@ export function CutListView() {
                           <td className="num">{fmt(r.width)}</td>
                           <td className="dim-text">{r.grain === 'none' ? 'any' : r.grain}</td>
                           <td className="dim-text">{edgeLabel(r.banded)}</td>
-                          <td className="dim-text" style={{ fontSize: 11 }}>{r.cabinets.join(', ')}</td>
-                          <td className="dim-text" style={{ fontSize: 11 }}>{r.notes}</td>
+                          <td className="dim-text" style={{ fontSize: 12 }}>{r.cabinets.join(', ')}</td>
+                          <td className="dim-text" style={{ fontSize: 12 }}>{r.notes}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -176,7 +184,7 @@ export function CutListView() {
           })
         : [...byCabinet.entries()].map(([cabName, list]) => (
             <div className="card" key={cabName}>
-              <div className="between" style={{ marginBottom: 8 }}>
+              <div className="card-head">
                 <h3>{cabName}</h3>
                 <span className="field-hint">{list.reduce((a, p) => a + p.qty, 0)} pieces</span>
               </div>
@@ -200,7 +208,7 @@ export function CutListView() {
                         <td className="num">{p.qty}</td>
                         <td className="num">{fmt(p.length)}</td>
                         <td className="num">{fmt(p.width)}</td>
-                        <td className="dim-text" style={{ fontSize: 11 }}>{p.notes}</td>
+                        <td className="dim-text" style={{ fontSize: 12 }}>{p.notes}</td>
                       </tr>
                     ))}
                   </tbody>

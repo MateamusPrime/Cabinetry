@@ -606,6 +606,82 @@ tr.subtotal td { font-weight: 600; background: var(--bg-3); }
 .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
 @media (max-width: 1100px) { .two-col { grid-template-columns: 1fr; } }
 
+/* ---------- page headers (cut list, diagrams, estimate, settings) ---------- */
+.page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-bottom: 20px;
+}
+.page-head h2 { margin-bottom: 2px; }
+.page-head .field-hint { margin-top: 0; }
+.page-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.tool-divider { width: 1px; height: 22px; background: var(--line-2); margin: 0 2px; }
+
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 12px;
+}
+.card-head h3 { font-size: 15px; }
+.card-head .field-hint { margin-top: 0; }
+.card > h4:first-child { font-size: 14px; margin-bottom: 14px; }
+
+/* ---------- settings ---------- */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+.settings-nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settings-nav button {
+  position: relative;
+  text-align: left;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+  font-weight: 500;
+  padding: 7px 12px;
+}
+.settings-nav button:hover:not(:disabled) { background: var(--bg-4); border-color: transparent; color: var(--text); }
+.settings-nav button.active,
+.settings-nav button.active:hover:not(:disabled) {
+  background: var(--bg-2);
+  border-color: var(--line);
+  color: var(--text);
+}
+.settings-nav button.active::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--accent);
+}
+.settings-body { min-width: 0; }
+.settings-body > .card:only-child,
+.settings-body > .two-col + .alert { max-width: 980px; }
+@media (max-width: 860px) {
+  .settings-layout { grid-template-columns: 1fr; gap: 16px; }
+  .settings-nav { position: static; flex-direction: row; overflow-x: auto; padding-bottom: 2px; }
+  .settings-nav button { white-space: nowrap; }
+  .settings-nav button.active::before { left: 12px; right: 12px; top: auto; bottom: -1px; width: auto; height: 2px; }
+}
+
 /* ---------- modal ---------- */
 .modal-scrim {
   position: fixed;
