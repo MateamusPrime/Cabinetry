@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { syncConfig } from '../config';
 import { createSupabase, NetworkError, SupabaseError } from '../supabase';
 import { fakeSupabase } from './fakeSupabase';
 
@@ -91,5 +92,40 @@ describe('Supabase client', () => {
     const server = fakeSupabase();
     server.setOffline(true);
     await expect(createSupabase(cfg, server.fetch).sendSignInEmail('a@b.co', 'x')).rejects.toBeInstanceOf(NetworkError);
+  });
+});
+
+describe('a separate sign-in service', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('is read from VITE_SUPABASE_AUTH_URL, else the project\'s own /auth/v1', () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://api.example.test/');
+    vi.stubEnv('VITE_SUPABASE_ANON_KEY', 'anon-key');
+    vi.stubEnv('VITE_SUPABASE_AUTH_URL', '');
+    expect(syncConfig()).toMatchObject({ authUrl: 'https://api.example.test/auth/v1', separateAuth: false });
+    vi.stubEnv('VITE_SUPABASE_AUTH_URL', 'https://api.example.test/cabinetry-auth/v1/');
+    expect(syncConfig()).toMatchObject({
+      url: 'https://api.example.test',
+      authUrl: 'https://api.example.test/cabinetry-auth/v1',
+      separateAuth: true,
+    });
+  });
+
+  it('gets sign-in calls directly, without the gateway key; data still goes to the project', async () => {
+    const seen: { url: string; headers: Record<string, string> }[] = [];
+    const fetch = async (url: string, init: RequestInit = {}) => {
+      seen.push({ url, headers: init.headers as Record<string, string> });
+      return new Response(url.includes('/rest/') ? '[]' : '{}', { status: 200 });
+    };
+    const api = createSupabase(
+      { url: 'https://api.example.test', anonKey: 'anon-key', authUrl: 'https://api.example.test/cabinetry-auth/v1', separateAuth: true },
+      fetch,
+    );
+    await api.sendSignInEmail('matt@example.com', 'https://cab.example.test', 'tok');
+    await api.pullJobs('user-token', null);
+    expect(seen[0].url).toBe('https://api.example.test/cabinetry-auth/v1/otp?redirect_to=https%3A%2F%2Fcab.example.test');
+    expect(seen[0].headers.apikey).toBeUndefined();
+    expect(seen[1].url.startsWith('https://api.example.test/rest/v1/jobs?')).toBe(true);
+    expect(seen[1].headers.apikey).toBe('anon-key');
   });
 });
