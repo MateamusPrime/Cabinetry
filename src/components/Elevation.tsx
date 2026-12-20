@@ -35,17 +35,15 @@ export function CabinetElevation({
   const carcass = boxes.filter((b) => b.role !== 'door' && b.role !== 'drawerFront');
 
   return (
-    <svg viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto' }}>
-      <rect x={0} y={0} width={width} height={height} fill="#101216" rx={4} />
+    <svg className="drawing" viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto' }}>
+      <rect style={{ fill: 'var(--draw-bg)' }} x={0} y={0} width={width} height={height} rx={4} />
 
       {/* Carcass silhouette */}
-      <rect
+      <rect style={{ fill: 'var(--draw-box)', stroke: 'var(--draw-box-line)' }}
         x={sx(0)}
         y={sy(yBase + cabinet.height)}
         width={cabinet.width * scale}
         height={drawH}
-        fill="#1e2128"
-        stroke="#454c58"
         strokeWidth={1}
       />
 
@@ -54,13 +52,12 @@ export function CabinetElevation({
         const yTop = b.pos[1] + b.size[1] / 2;
         return (
           <rect
+            style={{ fill: b.role === 'kick' ? 'var(--draw-kick)' : 'var(--draw-box)', stroke: 'var(--draw-box-line)' }}
             key={b.key}
             x={sx(x)}
             y={sy(yTop)}
             width={b.size[0] * scale}
             height={b.size[1] * scale}
-            fill={b.role === 'kick' ? '#191c21' : '#282c34'}
-            stroke="#3d434e"
             strokeWidth={0.5}
           />
         );
@@ -73,7 +70,7 @@ export function CabinetElevation({
         const h = b.size[1] * scale;
         return (
           <g key={b.key}>
-            <rect x={sx(x)} y={sy(yTop)} width={w} height={h} fill={b.color} opacity={0.9} stroke="#15171b" strokeWidth={1} rx={1} />
+            <rect style={{ stroke: 'var(--draw-ink)' }} x={sx(x)} y={sy(yTop)} width={w} height={h} fill={b.color} opacity={0.9} strokeWidth={1} rx={1} />
             <rect
               x={sx(x) + 4}
               y={sy(yTop) + 4}
@@ -100,7 +97,7 @@ export function CabinetElevation({
       })}
 
       {showDims && (
-        <g stroke="#6f7886" fill="#8f97a5" fontSize={9} fontFamily="ui-monospace, monospace">
+        <g style={{ fill: 'var(--draw-ink)', stroke: 'var(--draw-ink-2)' }} fontSize={9} fontFamily="ui-monospace, monospace">
           {/* Overall width */}
           <line x1={sx(0)} y1={height - 16} x2={sx(cabinet.width)} y2={height - 16} />
           <line x1={sx(0)} y1={height - 20} x2={sx(0)} y2={height - 12} />
@@ -229,30 +226,30 @@ export function PlanView({
   return (
     <svg
       ref={svgRef}
+      className="drawing"
       viewBox={`${bounds.minX} ${bounds.minZ} ${w} ${h}`}
       style={{ width: '100%', height: '100%', touchAction: 'none' }}
       onPointerMove={onMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
     >
-      <rect x={bounds.minX} y={bounds.minZ} width={w} height={h} fill="#101216" />
+      <rect style={{ fill: 'var(--draw-bg)' }} x={bounds.minX} y={bounds.minZ} width={w} height={h} />
 
       {/* 12" grid */}
       <defs>
         <pattern id="plangrid" width="12" height="12" patternUnits="userSpaceOnUse">
-          <path d="M 12 0 L 0 0 0 12" fill="none" stroke="#22262e" strokeWidth="0.5" />
+          <path style={{ stroke: 'var(--draw-grid)' }} d="M 12 0 L 0 0 0 12" fill="none" strokeWidth="0.5" />
         </pattern>
       </defs>
       <rect x={bounds.minX} y={bounds.minZ} width={w} height={h} fill="url(#plangrid)" />
 
       {project.room.walls.map((wall) => (
-        <line
+        <line style={{ stroke: 'var(--draw-wall)' }}
           key={wall.id}
           x1={wall.x1}
           y1={wall.z1}
           x2={wall.x2}
           y2={wall.z2}
-          stroke="#4a5260"
           strokeWidth={wall.thickness}
           strokeLinecap="square"
         />
@@ -269,11 +266,11 @@ export function PlanView({
           }}
           style={{ cursor: 'grab' }}
         >
-          <rect width={a.width} height={a.depth} fill="#2f343c" stroke="#7c8694" strokeWidth={0.8} strokeDasharray="2 1.5" />
-          <line x1={0} y1={0} x2={a.width} y2={a.depth} stroke="#4c545f" strokeWidth={0.5} />
-          <line x1={a.width} y1={0} x2={0} y2={a.depth} stroke="#4c545f" strokeWidth={0.5} />
+          <rect style={{ fill: 'var(--draw-kick)', stroke: 'var(--draw-box-line)' }} width={a.width} height={a.depth} strokeWidth={0.8} strokeDasharray="2 1.5" />
+          <line style={{ stroke: 'var(--draw-box-line)' }} x1={0} y1={0} x2={a.width} y2={a.depth} strokeWidth={0.5} />
+          <line style={{ stroke: 'var(--draw-box-line)' }} x1={a.width} y1={0} x2={0} y2={a.depth} strokeWidth={0.5} />
           {a.width > 18 && (
-            <text x={a.width / 2} y={a.depth / 2 + 2.5} textAnchor="middle" fontSize={6} fill="#9aa3b2" fontFamily="ui-monospace, monospace">
+            <text style={{ fill: 'var(--draw-ink-2)' }} x={a.width / 2} y={a.depth / 2 + 2.5} textAnchor="middle" fontSize={6} fontFamily="ui-monospace, monospace">
               {a.name.split(' ')[0]}
             </text>
           )}
@@ -341,13 +338,12 @@ function RunDimensions({ project }: { project: Project }) {
 
         return (
           <g key={wall.id} pointerEvents="none">
-            <line x1={a.x} y1={a.z} x2={b.x} y2={b.z} stroke="#8b94a3" strokeWidth={0.7} />
-            <text
+            <line style={{ stroke: 'var(--draw-ink-2)' }} x1={a.x} y1={a.z} x2={b.x} y2={b.z} strokeWidth={0.7} />
+            <text style={{ fill: 'var(--draw-ink)' }}
               x={mid.x}
               y={mid.z - 2}
               textAnchor="middle"
               fontSize={7}
-              fill="#b6bdc9"
               fontFamily="ui-monospace, monospace"
               transform={`rotate(${angle} ${mid.x} ${mid.z})`}
             >
@@ -356,13 +352,12 @@ function RunDimensions({ project }: { project: Project }) {
 
             {status.remaining > 1 / 16 && (
               <>
-                <line x1={b.x} y1={b.z} x2={c.x} y2={c.z} stroke="#e0705c" strokeWidth={1.2} />
-                <text
+                <line style={{ stroke: 'var(--draw-gap)' }} x1={b.x} y1={b.z} x2={c.x} y2={c.z} strokeWidth={1.2} />
+                <text style={{ fill: 'var(--draw-gap)' }}
                   x={gapMid.x}
                   y={gapMid.z - 2}
                   textAnchor="middle"
                   fontSize={7}
-                  fill="#e0705c"
                   fontFamily="ui-monospace, monospace"
                   fontWeight={700}
                   transform={`rotate(${angle} ${gapMid.x} ${gapMid.z})`}
@@ -380,17 +375,17 @@ function RunDimensions({ project }: { project: Project }) {
 
 /** Footprint outline, which is a pentagon for a diagonal corner. */
 function PlanShape({ cabinet: c, selected, wall }: { cabinet: Cabinet; selected: boolean; wall?: boolean }) {
-  const stroke = selected ? '#d99a4e' : wall ? '#6fa8d6' : '#5b6473';
-  const fill = selected ? '#4a3a1e' : wall ? 'none' : '#262b33';
-  const faceStroke = selected ? '#f0b970' : '#8b94a3';
+  const stroke = selected ? 'var(--draw-selected)' : wall ? 'var(--draw-upper)' : 'var(--draw-box-line)';
+  const fill = selected ? 'var(--draw-selected-fill)' : wall ? 'none' : 'var(--draw-box)';
+  const faceStroke = selected ? 'var(--draw-selected)' : 'var(--draw-ink)';
 
   if (c.corner === 'diagonal') {
     // Square against both walls with the front corner cut off.
     const pts = `0,0 ${c.width},0 ${c.width},${c.depth} ${c.depth},${c.width} 0,${c.width}`;
     return (
       <>
-        <polygon points={pts} fill={fill === 'none' ? 'none' : fill} stroke={stroke} strokeWidth={selected ? 1.4 : 0.8} strokeDasharray={wall ? '3 2' : undefined} />
-        <line x1={c.width} y1={c.depth} x2={c.depth} y2={c.width} stroke={faceStroke} strokeWidth={1.6} />
+        <polygon points={pts} style={{ fill, stroke }} strokeWidth={selected ? 1.4 : 0.8} strokeDasharray={wall ? '3 2' : undefined} />
+        <line x1={c.width} y1={c.depth} x2={c.depth} y2={c.width} style={{ stroke: faceStroke }} strokeWidth={1.6} />
       </>
     );
   }
@@ -404,8 +399,7 @@ function PlanShape({ cabinet: c, selected, wall }: { cabinet: Cabinet; selected:
       <rect
         width={c.width}
         height={c.depth}
-        fill={fill === 'none' ? 'none' : fill}
-        stroke={stroke}
+        style={{ fill, stroke }}
         strokeWidth={selected ? 1.4 : 0.8}
         strokeDasharray={wall ? '3 2' : undefined}
       />
@@ -414,14 +408,14 @@ function PlanShape({ cabinet: c, selected, wall }: { cabinet: Cabinet; selected:
           x={c.blindSide === 'right' ? c.width - blind : 0}
           width={blind}
           height={c.depth}
-          fill="rgba(255,255,255,0.05)"
+          style={{ fill: 'var(--draw-grid)' }}
           stroke="none"
         />
       )}
       {/* Face indicator marks only the reachable opening. */}
-      <line x1={faceX0} y1={c.depth} x2={faceX1} y2={c.depth} stroke={faceStroke} strokeWidth={1.6} />
+      <line x1={faceX0} y1={c.depth} x2={faceX1} y2={c.depth} style={{ stroke: faceStroke }} strokeWidth={1.6} />
       {c.width > 14 && (
-        <text x={c.width / 2} y={c.depth / 2 + 3} textAnchor="middle" fontSize={7} fill="#9aa3b2" fontFamily="ui-monospace, monospace">
+        <text style={{ fill: 'var(--draw-ink-2)' }} x={c.width / 2} y={c.depth / 2 + 3} textAnchor="middle" fontSize={7} fontFamily="ui-monospace, monospace">
           {formatFrac(c.width)}
         </text>
       )}

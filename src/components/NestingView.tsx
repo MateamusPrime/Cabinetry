@@ -37,14 +37,13 @@ function SheetDiagram({ sheet, kerf }: { sheet: NestedSheet; kerf: number }) {
 
   return (
     <svg className="sheet-svg" viewBox={`${-pad} ${-pad} ${W + pad * 2} ${H + pad * 2}`} preserveAspectRatio="xMidYMid meet">
-      <rect x={0} y={0} width={W} height={H} fill="#191c21" stroke="#454c58" strokeWidth={0.6} />
-      <rect
+      <rect style={{ fill: 'var(--draw-sheet)', stroke: 'var(--draw-sheet-line)' }} x={0} y={0} width={W} height={H} strokeWidth={0.6} />
+      <rect style={{ stroke: 'var(--draw-sheet-line)' }}
         x={sheet.trim}
         y={sheet.trim}
         width={sheet.usableLength}
         height={sheet.usableWidth}
         fill="none"
-        stroke="#333a45"
         strokeWidth={0.4}
         strokeDasharray="2 2"
       />
@@ -56,7 +55,7 @@ function SheetDiagram({ sheet, kerf }: { sheet: NestedSheet; kerf: number }) {
         const small = p.w < 14 || p.h < 7;
         return (
           <g key={p.partId}>
-            <rect x={x} y={y} width={p.w} height={p.h} fill={fill} fillOpacity={0.82} stroke="#101216" strokeWidth={0.5} />
+            <rect style={{ stroke: 'var(--draw-part-line)' }} x={x} y={y} width={p.w} height={p.h} fill={fill} fillOpacity={0.82} strokeWidth={0.5} />
             {!small && (
               <>
                 <text
@@ -88,13 +87,13 @@ function SheetDiagram({ sheet, kerf }: { sheet: NestedSheet; kerf: number }) {
       })}
 
       {/* Grain direction marker */}
-      <g stroke="#5b6473" strokeWidth={0.3} fill="#5b6473">
+      <g style={{ fill: 'var(--draw-ink-2)', stroke: 'var(--draw-ink-2)' }} strokeWidth={0.3}>
         <line x1={1.5} y1={H - 4} x2={1.5} y2={H - 1.5} />
         <text x={2.6} y={H - 1.8} fontSize={2.4} fontFamily="ui-monospace, monospace" stroke="none">
           grain →
         </text>
       </g>
-      <text x={W - 1} y={-0.6} textAnchor="end" fontSize={2.6} fill="#737c8c" fontFamily="ui-monospace, monospace">
+      <text style={{ fill: 'var(--draw-ink-2)' }} x={W - 1} y={-0.6} textAnchor="end" fontSize={2.6} fontFamily="ui-monospace, monospace">
         {sheet.sheetLength}" × {sheet.sheetWidth}" · kerf {formatFrac(kerf, 32)}" · {(sheet.yield * 100).toFixed(0)}% used
       </text>
     </svg>
