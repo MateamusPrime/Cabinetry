@@ -66,7 +66,8 @@ export function Turnstile({
         if (gone || !box.current) return;
         widget.current = ts.render(box.current, {
           sitekey: siteKey,
-          theme: 'dark',
+          // Match the app's light or dark look.
+          theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
           callback: (t: string) => handlers.current.onToken(t),
           'expired-callback': () => handlers.current.onToken(null),
           'error-callback': () => {
