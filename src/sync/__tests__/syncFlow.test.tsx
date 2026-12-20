@@ -6,7 +6,7 @@ import { readJobs, writeJobs } from '../../store/jobLibrary';
 import { JobsPanel } from '../../components/JobsPanel';
 import { readLedger } from '../ledger';
 import { SESSION_KEY } from '../session';
-import { CAPTCHA_MISSING_MESSAGE, isSyncActive, resetSyncForTests, useSync } from '../useSync';
+import { CAPTCHA_MISSING_MESSAGE, isSyncActive, resetSyncForTests, signInReturnAddress, useSync } from '../useSync';
 import { fakeSupabase } from './fakeSupabase';
 
 /**
@@ -87,7 +87,7 @@ describe('with a sync server', () => {
 
     await signInThroughPanel();
 
-    expect(server.calls[0].path).toBe('/auth/v1/otp?redirect_to=http%3A%2F%2Flocalhost%3A3000%2F');
+    expect(server.calls[0].path).toBe('/auth/v1/otp?redirect_to=http%3A%2F%2Flocalhost%3A3000');
     expect([...server.rows.values()].map((r) => r.name).sort()).toEqual(['Old Job', 'Open Job']);
     expect(readLedger().pending).toEqual({});
     expect(useSync.getState().status).toBe('idle');
@@ -222,6 +222,43 @@ describe('with a sync server', () => {
     useSync.getState().init({ fetch: server.fetch });
     expect(location.hash).toBe('');
     await waitFor(() => expect(useSync.getState().email).toBe('matt@example.com'));
+  });
+
+  it('finishes a sign-in from a token-hash link on /auth/confirm and lands on the app', async () => {
+    configure();
+    const server = fakeSupabase();
+    const hash = server.linkTokenHash('matt@example.com');
+    history.replaceState(null, '', `/auth/confirm?token_hash=${hash}&type=email&next=https%3A%2F%2Felsewhere.test`);
+
+    useSync.getState().init({ fetch: server.fetch });
+    expect(location.pathname).toBe('/');
+    expect(location.search).toBe('');
+    await waitFor(() => expect(useSync.getState().email).toBe('matt@example.com'));
+    expect(server.calls.find((c) => c.path === '/auth/v1/verify')!.body).toEqual({ type: 'email', token_hash: hash });
+  });
+
+  it('says so when a token-hash link has already been used', async () => {
+    configure();
+    const server = fakeSupabase();
+    history.replaceState(null, '', '/?token_hash=used-up&type=magiclink');
+    useSync.getState().init({ fetch: server.fetch });
+    expect(location.search).toBe('');
+    await waitFor(() => expect(useSync.getState().message).toBe('Sign-in failed: Email link is invalid or has expired'));
+    expect(useSync.getState().status).toBe('signedOut');
+  });
+
+  it('asks for links back to this page with no trailing slash, to match the allowed address exactly', async () => {
+    expect(signInReturnAddress({ origin: 'https://cab.example.test', pathname: '/' })).toBe('https://cab.example.test');
+    expect(signInReturnAddress({ origin: 'https://cab.example.test', pathname: '/shop/' })).toBe('https://cab.example.test/shop');
+    expect(signInReturnAddress({ origin: 'https://cab.example.test', pathname: '/auth/confirm' })).toBe('https://cab.example.test');
+
+    configure();
+    const server = fakeSupabase();
+    useSync.getState().init({ fetch: server.fetch });
+    await useSync.getState().sendLink('matt@example.com');
+    expect(server.calls.find((c) => c.path.startsWith('/auth/v1/otp'))!.path).toBe(
+      `/auth/v1/otp?redirect_to=${encodeURIComponent(location.origin)}`,
+    );
   });
 
   it('shows a wrong code without signing in', async () => {

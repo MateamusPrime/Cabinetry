@@ -114,7 +114,12 @@ It needs a Supabase instance (hosted or self-hosted). Setting one up:
    edit it with `sudo nano /srv/supabase/.env`, then recreate the auth
    service (`sudo docker compose up -d --no-deps auth` in that folder). The
    setup script prints the exact command for your server. Hosted, it is under
-   Authentication, URL Configuration.
+   Authentication, URL Configuration. The app asks for links back to its own
+   address with no trailing slash (`https://cabinetry.example.workers.dev`),
+   so list it exactly that way. A custom magic-link email template can link
+   straight to the app with
+   `https://<site>/auth/confirm?token_hash={{ .TokenHash }}&type=email`; the
+   default template's link works too.
 3. Build with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` set (see
    `.env.example`).
 4. Only if the instance has captcha protection on (sign-in fails with
