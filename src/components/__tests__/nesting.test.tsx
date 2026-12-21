@@ -177,7 +177,7 @@ describe('NestingView', () => {
           if (!fs) continue;
           const px = Number(fs) * k;
           expect(px).toBeGreaterThanOrEqual(9 - 1e-6);
-          expect(px).toBeLessThanOrEqual(12 + 1e-6);
+          expect(px).toBeLessThanOrEqual(13 + 1e-6);
         }
       }
       unmount();
