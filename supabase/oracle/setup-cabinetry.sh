@@ -153,7 +153,12 @@ echo "VITE_SUPABASE_ANON_KEY=$(env_get ANON_KEY || true)"
 
 say "Allowing sign-in links back to the Cabinetry site"
 AUTH_SERVICE=auth
-[ -n "$AUTH" ] && AUTH_SERVICE=$(label "$AUTH" com.docker.compose.service)
+# A container outside compose (such as cabinetry-auth) has no service label;
+# keep the default name rather than printing an empty one.
+if [ -n "$AUTH" ]; then
+  FOUND=$(label "$AUTH" com.docker.compose.service || true)
+  [ -n "$FOUND" ] && AUTH_SERVICE=$FOUND
+fi
 echo "Sign-in emails link back to the address the app is opened from. Add the"
 echo "Cabinetry site address to ADDITIONAL_REDIRECT_URLS (comma separated) in"
 echo "$ENV and recreate the auth service, or the link will land on SITE_URL:"
