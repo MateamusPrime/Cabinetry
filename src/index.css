@@ -1017,7 +1017,7 @@ button.link-button:hover:not(:disabled) { background: none; border: none; color:
 }
 .sheet-key .sheet-key-cab.picked { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-2); }
 .sheet-key-count { color: var(--text-3); font-weight: 400; }
-.sheet-pick { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
+.sheet-pick { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; white-space: nowrap; }
 .sheet-pick select { min-width: 150px; }
 .sheet-pick-note { margin: -4px 0 14px; color: var(--accent-2); font-weight: 500; }
 @media print { .sheet-pick { display: none; } }
