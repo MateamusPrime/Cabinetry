@@ -114,15 +114,34 @@ describe('corner squaring blocks', () => {
     expect(blocks).toHaveLength(4);
     for (const b of blocks) {
       expect(b.face).toHaveLength(4);
-      // Its top edge sits on the underside of the stretcher...
+      // Its top edge sits on the underside of the stretcher: the flat front
+      // one, or the bottom edge of the rear one standing on edge...
       const top = Math.max(...b.face!.map((p) => p[1]));
-      expect(top).toBeCloseTo(cab.height - t, 6);
+      const expected = /front/.test(b.label ?? '') ? cab.height - t : cab.height - spec.stretcherWidth;
+      expect(top).toBeCloseTo(expected, 6);
       // ...and no point of it touches the inside corner itself.
       const xs = b.face!.map((p) => p[0]);
       const sideX = xs.find((x, i) => xs.indexOf(x) !== i)!;
       expect(b.face!.some((p) => p[0] === sideX && Math.abs(p[1] - top) < 1e-9)).toBe(false);
     }
     expect(spec.cornerBlockGap).toBe(2);
+  });
+});
+
+describe('base stretchers', () => {
+  it('lay the front one flat and stand the rear one on edge against the back', () => {
+    const { project, cab } = setup();
+    const spec = specFor(cab, project.defaults);
+    const t = materialThickness(project.materials, cab.boxMaterialId);
+    const boxes = buildCabinetGeometry(cab, project);
+    const front = boxes.find((b) => b.label === 'Front stretcher')!;
+    const rear = boxes.find((b) => b.label === 'Rear stretcher')!;
+    expect(front.size[1]).toBeCloseTo(t, 6);
+    expect(front.size[2]).toBeCloseTo(spec.stretcherWidth, 6);
+    expect(rear.size[1]).toBeCloseTo(spec.stretcherWidth, 6);
+    expect(rear.size[2]).toBeCloseTo(t, 6);
+    // Its top is flush with the top of the box.
+    expect(rear.pos[1] + rear.size[1] / 2).toBeCloseTo(cab.height, 6);
   });
 });
 

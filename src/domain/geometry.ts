@@ -431,7 +431,9 @@ export function buildCabinetGeometry(
     if (cabinet.sink?.style !== 'farmhouse') {
       push('stretcher', boxX0 + t, boxX1 - t, H - t, H, deckZ1 - spec.stretcherWidth, deckZ1, boxColor, 'Front stretcher');
     }
-    push('stretcher', boxX0 + t, boxX1 - t, H - t, H, deckZ0, deckZ0 + spec.stretcherWidth, boxColor, 'Rear stretcher');
+    // The rear stretcher stands on edge against the back, where it doubles as
+    // a hanging rail; only the front one lies flat.
+    push('stretcher', boxX0 + t, boxX1 - t, H - spec.stretcherWidth, H, deckZ0, deckZ0 + t, boxColor, 'Rear stretcher');
   } else {
     push('box', boxX0 + t, boxX1 - t, H - t, H, deckZ0, deckZ1, boxColor, 'Top');
   }
@@ -485,14 +487,16 @@ export function buildCabinetGeometry(
    */
   if (spec.cornerBlocks) {
     const { reach, gap } = cornerBlockShape(spec);
-    const under = H - t;
     const sw = Math.max(t, spec.stretcherWidth);
-    const rows: [number, number, string][] = [
-      // Just behind the front stretcher, and just in front of the rear one.
-      [deckZ1 - sw, deckZ1 - sw + t, 'front'],
-      [deckZ0 + sw - t, deckZ0 + sw, 'rear'],
+    const onStretchers = !isWall && spec.baseTopStyle === 'stretchers';
+    // [z0, z1, underside it hangs from, label]. The front pair sits under the
+    // flat front stretcher, just behind its front edge's reach. The rear pair
+    // sits under the bottom edge of the rear stretcher, which stands on edge.
+    const rows: [number, number, number, string][] = [
+      [deckZ1 - sw, deckZ1 - sw + t, H - t, 'front'],
+      onStretchers ? [deckZ0, deckZ0 + t, H - sw, 'rear'] : [deckZ0 + sw - t, deckZ0 + sw, H - t, 'rear'],
     ];
-    for (const [z0, z1, where] of rows) {
+    for (const [z0, z1, under, where] of rows) {
       for (const atLeft of [true, false]) {
         const x = atLeft ? leftInner : rightInner;
         const dir = atLeft ? 1 : -1;
