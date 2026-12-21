@@ -21,6 +21,8 @@ export function presetFitsPlacement(
   // A wall filler is its own type and lands in the base run, so it is no
   // use for a wall run.
   if (selected.type === 'wall' && preset.type !== 'wall') return false;
+  // And a wall-height filler has no place in a base run.
+  if (presetKey === 'filler-wall') return false;
   return presetIsUpper(presetKey) === (selected.type === 'wall');
 }
 
@@ -89,8 +91,9 @@ export function AddPlacementPicker() {
   );
 }
 
-function neighbourLabel(n: Neighbour): string {
-  return n.kind === 'wall' ? 'the end of the wall' : (n.name ?? 'the next unit');
+function neighbourLabel(n: Neighbour, side: 'left' | 'right'): string {
+  if (n.kind !== 'wall') return n.name ?? 'the next unit';
+  return side === 'left' ? 'the start of the wall' : 'the end of the wall';
 }
 
 /**
@@ -142,7 +145,7 @@ export function CabinetRunTools({ cabinet, project }: { cabinet: Cabinet; projec
             <tbody>
               <tr>
                 <td style={{ padding: '1px 0', border: 'none' }} className="dim-text">
-                  Gap to {neighbourLabel(n.previous)} (left)
+                  Gap to {neighbourLabel(n.previous, 'left')} (left)
                 </td>
                 <td className="num" style={{ padding: '1px 0', border: 'none' }}>
                   {formatFrac(n.previous.gap)}"
@@ -150,7 +153,7 @@ export function CabinetRunTools({ cabinet, project }: { cabinet: Cabinet; projec
               </tr>
               <tr>
                 <td style={{ padding: '1px 0', border: 'none' }} className="dim-text">
-                  Gap to {neighbourLabel(n.next)} (right)
+                  Gap to {neighbourLabel(n.next, 'right')} (right)
                 </td>
                 <td
                   className="num"
@@ -169,7 +172,7 @@ export function CabinetRunTools({ cabinet, project }: { cabinet: Cabinet; projec
               title={
                 prevBlocked
                   ? 'This cabinet lines up with the appliance under it, so it can only grow to the right'
-                  : `Widen this cabinet to the left by ${formatFrac(prevGap)}" to meet ${neighbourLabel(n.previous)}`
+                  : `Widen this cabinet to the left by ${formatFrac(prevGap)}" to meet ${neighbourLabel(n.previous, 'left')}`
               }
             >
               ← Stretch to previous{prevGap >= 1 / 16 ? ` (+${formatFrac(prevGap)}")` : ''}
@@ -178,7 +181,7 @@ export function CabinetRunTools({ cabinet, project }: { cabinet: Cabinet; projec
               className="sm"
               disabled={nextGap < 1 / 16}
               onClick={() => stretch(cabinet.id, 'next')}
-              title={`Widen this cabinet to the right by ${formatFrac(nextGap)}" to meet ${neighbourLabel(n.next)}`}
+              title={`Widen this cabinet to the right by ${formatFrac(nextGap)}" to meet ${neighbourLabel(n.next, 'right')}`}
             >
               Stretch to next{nextGap >= 1 / 16 ? ` (+${formatFrac(nextGap)}")` : ''} →
             </button>

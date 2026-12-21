@@ -253,6 +253,8 @@ describe('placement picker', () => {
     expect(presetFitsPlacement('tall-pantry', 'before', baseCab)).toBe(true);
     expect(presetFitsPlacement('wall-1door', 'replace', baseCab)).toBe(false);
     expect(presetFitsPlacement('wall-1door', 'end', baseCab)).toBe(true);
+    expect(presetFitsPlacement('filler-wall', 'after', baseCab)).toBe(false);
+    expect(presetFitsPlacement('filler-base', 'after', baseCab)).toBe(true);
   });
 
   it('adds wherever the picker points', () => {
