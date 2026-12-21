@@ -16,9 +16,9 @@
 #
 # What it does, in order, stopping at the first problem:
 #   1. Finds the Supabase database and API (PostgREST) containers.
-#   2. Applies the migrations: creates the `cabinetry` schema, its jobs table
-#      and its shop standards table. Nothing outside that schema is created,
-#      changed or dropped.
+#   2. Applies the migrations: creates the `cabinetry` schema, its jobs table,
+#      its shop standards table and its clients table. Nothing outside that
+#      schema is created, changed or dropped.
 #   3. Adds `cabinetry` to PGRST_DB_SCHEMAS in the Supabase .env (after
 #      copying the .env to a timestamped backup) and recreates only the API
 #      container so it serves the new schema. That restart takes a few
@@ -36,6 +36,7 @@ MIGRATION_BASE="https://raw.githubusercontent.com/MateamusPrime/Cabinetry/main/s
 MIGRATIONS=(
   20261205000000_cabinetry_schema.sql
   20261221000000_shop_standards.sql
+  20261221010000_clients.sql
 )
 
 say() { printf '\n== %s\n' "$*"; }
@@ -126,7 +127,8 @@ else
 fi
 "${DOCKER[@]}" exec "$DB" psql -tA -U postgres -d postgres \
   -c "select 'cabinetry.jobs is ready (' || count(*) || ' rows)' from cabinetry.jobs" \
-  -c "select 'cabinetry.shop_standards is ready (' || count(*) || ' rows)' from cabinetry.shop_standards"
+  -c "select 'cabinetry.shop_standards is ready (' || count(*) || ' rows)' from cabinetry.shop_standards" \
+  -c "select 'cabinetry.clients is ready (' || count(*) || ' rows)' from cabinetry.clients"
 
 say "Exposing the cabinetry schema to the API"
 echo "compose project: $PROJECT ($DIR), service: $SERVICE"

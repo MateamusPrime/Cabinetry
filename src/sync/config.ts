@@ -47,3 +47,15 @@ export function turnstileSiteKey(): string | null {
   const env = import.meta.env as Record<string, string | undefined>;
   return env.VITE_TURNSTILE_SITE_KEY?.trim() || null;
 }
+
+/**
+ * Geoapify API key for the address search box, or null.
+ *
+ * Without it the search box is simply not shown and addresses are typed into
+ * their fields by hand. The key ships in the page, so limit it to the site's
+ * address in the Geoapify dashboard.
+ */
+export function geoapifyKey(): string | null {
+  const env = import.meta.env as Record<string, string | undefined>;
+  return env.VITE_GEOAPIFY_KEY?.trim() || null;
+}

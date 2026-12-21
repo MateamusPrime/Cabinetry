@@ -34,6 +34,8 @@ import {
   wallMountHeight,
   type RoomShape,
 } from '../domain/defaults';
+import { formatAddress, migrateAddress } from '../domain/address';
+import type { Client } from '../domain/clients';
 import { computeEstimate } from '../domain/estimate';
 import {
   applyWallPlacements,
@@ -89,6 +91,7 @@ export function migrateProject(input: Project): Project {
     // Drawer bottoms used to be fixed at 1/4" Baltic Birch in the generator,
     // so an older project has no stored choice. Keep what it was building.
     defaultDrawerBottomMaterialId: input.defaultDrawerBottomMaterialId ?? 'bb-14',
+    ...migrateAddress(input),
   };
 
   // Hardware and materials gained entries (corner gear, for instance). Add any
@@ -380,7 +383,11 @@ interface ProjectState {
   listJobs: () => JobSummary[];
   openJob: (id: string) => string | null;
   deleteJob: (id: string) => string | null;
-  newJob: (name: string, client: string) => string | null;
+  /**
+   * Start a job. `client` is a name typed in, or a saved client, whose name,
+   * link and address the new job takes.
+   */
+  newJob: (name: string, client: string | Client) => string | null;
   duplicateJob: (id: string) => string | null;
 
   exportJson: () => string;
@@ -1111,6 +1118,8 @@ export const useProject = create<ProjectState>((set, get) => {
             id: data.id,
             name: data.name,
             client: data.client,
+            clientId: typeof data.clientId === 'string' ? data.clientId : '',
+            site: formatAddress(migrateAddress(data).address),
             updatedAt: savedAt,
             cabinetCount: data.cabinets.filter((c) => !c.excluded).length,
             linearFeet: lf,
@@ -1145,7 +1154,12 @@ export const useProject = create<ProjectState>((set, get) => {
       const failed = get().saveJob();
       if (failed) return failed;
       const p = makeProjectFrom(name || 'New Project', currentStandards());
-      p.client = client;
+      if (typeof client === 'string') p.client = client;
+      else {
+        p.client = client.name || client.company;
+        p.clientId = client.id;
+        p.address = { ...client.address };
+      }
       replaceJob(p, { view: 'design' });
       return null;
     },

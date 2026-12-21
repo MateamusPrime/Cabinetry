@@ -2,6 +2,10 @@ import { useMemo, useState } from 'react';
 import { useProject } from '../store/useProject';
 import { money } from '../domain/units';
 import { useSync } from '../sync/useSync';
+import { matchesQuery } from '../domain/address';
+import type { Client } from '../domain/clients';
+import { ClientPicker } from './ClientPicker';
+import { ClientsPanel } from './ClientsPanel';
 
 /**
  * The job library. Every project is a job you can come back to, which is the
@@ -24,6 +28,9 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
   const [tick, setTick] = useState(0);
   const [newName, setNewName] = useState('');
   const [newClient, setNewClient] = useState('');
+  const [newClientPick, setNewClientPick] = useState<Client | null>(null);
+  const [tab, setTab] = useState<'jobs' | 'clients'>('jobs');
+  const [jobQuery, setJobQuery] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   // Storage can refuse a write — usually a full quota. Never fail silently
   // here: the whole point of the library is that saved work stays saved.
@@ -36,6 +43,25 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
   }, [listJobs, tick, libraryVersion]);
 
   const refresh = () => setTick((t) => t + 1);
+
+  const shownJobs = useMemo(
+    () => jobs.filter((j) => matchesQuery(`${j.name} ${j.client} ${j.site}`, jobQuery)),
+    [jobs, jobQuery],
+  );
+  const jobCounts = useMemo(() => {
+    const n: Record<string, number> = {};
+    for (const j of jobs) if (j.clientId) n[j.clientId] = (n[j.clientId] ?? 0) + 1;
+    return n;
+  }, [jobs]);
+
+  const startJob = (name: string, client: string | Client) => {
+    const failed = newJob(name, client);
+    setError(failed);
+    refresh();
+    if (failed) return false;
+    onClose();
+    return true;
+  };
 
   const saveCurrent = () => {
     setError(saveJob());
@@ -56,7 +82,22 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
           <button className="ghost sm" onClick={onClose}>Close</button>
         </div>
 
+        <div className="segmented" role="group" aria-label="Show" style={{ marginBottom: 14 }}>
+          <button aria-pressed={tab === 'jobs'} onClick={() => setTab('jobs')}>Jobs</button>
+          <button aria-pressed={tab === 'clients'} onClick={() => setTab('clients')}>Clients</button>
+        </div>
+
         {error && <div className="alert bad">{error}</div>}
+
+        {tab === 'clients' && (
+          <ClientsPanel
+            jobCounts={jobCounts}
+            onStartJob={(c) => startJob(`${c.name || c.company} job`, c)}
+          />
+        )}
+
+        {tab === 'jobs' && (
+          <>
 
         <div className="alert info">
           Open job: <strong>{project.name}</strong>
@@ -94,21 +135,29 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
             <span>Project name</span>
             <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Miller Kitchen" />
           </label>
-          <label className="field">
+          <div className="field">
             <span>Client</span>
-            <input value={newClient} onChange={(e) => setNewClient(e.target.value)} placeholder="Dave Miller" />
-          </label>
+            <ClientPicker
+              name={newClient}
+              placeholder="Dave Miller"
+              onType={(v) => {
+                setNewClient(v);
+                setNewClientPick(null);
+              }}
+              onPick={(c) => {
+                setNewClient(c.name || c.company);
+                setNewClientPick(c);
+              }}
+            />
+          </div>
           <div style={{ flex: '0 0 auto', paddingBottom: 10 }}>
             <button
               disabled={!newName.trim()}
               onClick={() => {
-                const failed = newJob(newName.trim(), newClient.trim());
-                setError(failed);
-                refresh();
-                if (failed) return;
+                if (!startJob(newName.trim(), newClientPick ?? newClient.trim())) return;
                 setNewName('');
                 setNewClient('');
-                onClose();
+                setNewClientPick(null);
               }}
             >
               Create
@@ -117,16 +166,29 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
         </div>
         <div className="field-hint" style={{ marginBottom: 14 }}>
           The job you have open is saved to the library first, so nothing is lost.
+          {newClientPick && ' The new job takes the saved client’s address as its job site.'}
         </div>
 
         <div className="section-title">Saved Jobs ({jobs.length})</div>
+        {jobs.length > 0 && (
+          <label className="field">
+            <span>Search jobs</span>
+            <input
+              type="search"
+              value={jobQuery}
+              placeholder="Job, client, street, city or ZIP"
+              onChange={(e) => setJobQuery(e.target.value)}
+            />
+          </label>
+        )}
+        {jobs.length > 0 && shownJobs.length === 0 && <div className="field-hint">No saved job matches that search.</div>}
         {jobs.length === 0 && (
           <div className="field-hint">
             Nothing saved yet. Hit <em>Save open job to library</em> above and it will appear here.
           </div>
         )}
 
-        {jobs.length > 0 && (
+        {shownJobs.length > 0 && (
           <div className="scroll-x">
             <table>
               <thead>
@@ -141,13 +203,16 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
                 </tr>
               </thead>
               <tbody>
-                {jobs.map((j) => (
+                {shownJobs.map((j) => (
                   <tr key={j.id} style={j.id === project.id ? { background: 'var(--bg-4)' } : undefined}>
                     <td>
                       {j.name}
                       {j.id === project.id && <span className="chip" style={{ marginLeft: 6 }}>open</span>}
                     </td>
-                    <td className="dim-text">{j.client || '—'}</td>
+                    <td className="dim-text">
+                      {j.client || '—'}
+                      {j.site && <div style={{ fontSize: 11 }}>{j.site}</div>}
+                    </td>
                     <td className="num">{j.cabinetCount}</td>
                     <td className="num">{j.linearFeet.toFixed(1)}</td>
                     <td className="num">{j.clientTotal > 0 ? money(j.clientTotal) : '—'}</td>
@@ -203,6 +268,8 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
               </tbody>
             </table>
           </div>
+        )}
+          </>
         )}
       </div>
     </div>
