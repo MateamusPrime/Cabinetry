@@ -1107,8 +1107,9 @@ button.link-button:hover:not(:disabled) { background: none; border: none; color:
 .wall-elev .we-unit text { fill: var(--draw-ink); pointer-events: none; }
 .wall-elev .we-cabinet.foreign rect { opacity: 0.75; }
 .wall-elev .we-appliance rect { fill: var(--draw-bg); stroke-dasharray: 2 1.5; }
-.wall-elev .we-window rect { fill: var(--draw-grid); stroke: var(--draw-ink-2); }
+.wall-elev .we-window rect { fill: var(--draw-floor); stroke: var(--draw-ink-2); }
 .wall-elev .we-unit.on rect { fill: var(--draw-selected-fill); stroke: var(--draw-selected); stroke-dasharray: none; }
 .wall-elev .we-unit.on text { fill: var(--draw-selected); font-weight: 600; }
-.wall-elev .we-unit:focus-visible { outline: none; }
+.wall-elev .we-unit:focus { outline: none; }
+.wall-elev .we-glazing { stroke: var(--draw-sheet-line); }
 .wall-elev .we-unit:focus-visible rect { stroke: var(--accent); }

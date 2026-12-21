@@ -70,10 +70,12 @@ export function WallElevationView({ wallId }: { wallId: string }) {
     else selectWindow(i.id);
   };
 
-  // Windows go behind, then appliances, then cabinets, so a cabinet hung over
-  // a range or under a window always reads on top.
-  const order = { window: 0, appliance: 1, cabinet: 2 } as const;
-  const items = [...elev.items].sort((a, b) => order[a.kind] - order[b.kind]);
+  // Appliances go behind cabinets, so a cabinet hung over a range always
+  // reads on top. Windows are drawn first of all, under the open space.
+  const windows = elev.items.filter((i) => i.kind === 'window');
+  const items = elev.items
+    .filter((i) => i.kind !== 'window')
+    .sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'appliance' ? -1 : 1));
 
   const headline = (() => {
     const o = elev.over.find((x) => !x.upper) ?? elev.over[0];
@@ -115,6 +117,48 @@ export function WallElevationView({ wallId }: { wallId: string }) {
 
         {/* The wall itself, floor to the top of the drawing. */}
         <rect x={0} y={Y(H)} width={L} height={H} className="we-wall" style={{ strokeWidth: 1 / pxPerIn }} />
+
+        {/* Windows sit behind everything: an opening, not a unit in the run. */}
+        {windows.map((i) => {
+          const on = selectedIds.has(i.id);
+          const w = i.to - i.from;
+          const h = i.y1 - i.y0;
+          return (
+            <g
+              key={i.id}
+              className={on ? 'we-unit we-window on' : 'we-unit we-window'}
+              role="button"
+              tabIndex={0}
+              aria-pressed={on}
+              aria-label={label(i)}
+              onClick={() => pick(i)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  pick(i);
+                }
+              }}
+            >
+              <rect x={i.from} y={Y(i.y1)} width={w} height={h} style={{ strokeWidth: (on ? 2 : 1) / pxPerIn }} />
+              <line
+                x1={i.from + w / 2}
+                x2={i.from + w / 2}
+                y1={Y(i.y1)}
+                y2={Y(i.y0)}
+                className="we-glazing"
+                style={{ strokeWidth: 1 / pxPerIn }}
+              />
+              <line
+                x1={i.from}
+                x2={i.to}
+                y1={Y(i.y0 + h / 2)}
+                y2={Y(i.y0 + h / 2)}
+                className="we-glazing"
+                style={{ strokeWidth: 1 / pxPerIn }}
+              />
+            </g>
+          );
+        })}
 
         {elev.gaps.map((g) => (
           <g key={g.upper ? 'gap-u' : 'gap-b'} data-testid={g.upper ? 'gap-upper' : 'gap-base'}>
