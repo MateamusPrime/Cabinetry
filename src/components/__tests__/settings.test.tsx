@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useProject } from '../../store/useProject';
 import { SettingsView } from '../SettingsView';
+import { useRoute } from '../../store/route';
 
 /**
  * Settings is where the numbers behind every other view are set, so a control
@@ -44,6 +45,8 @@ function choose(label: string, value: string) {
 
 beforeEach(() => {
   localStorage.clear();
+  // The open section is kept between visits (and in the address); start each test on Project.
+  useRoute.setState({ section: 'project' });
 });
 
 afterEach(() => {

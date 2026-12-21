@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ViewSettings } from '../domain/types';
 import { useProject } from '../store/useProject';
+import { useRoute } from '../store/route';
 import { DimInput, Field, NumInput, PctInput, Select, Toggle } from './Inputs';
 import { isEdgeband, isLumber, isSheet, speciesColor } from '../domain/materials';
 import { ROOM_SHAPES, VIEW_PRESETS } from '../domain/defaults';
@@ -48,9 +49,8 @@ export function SettingsView() {
   const importJson = useProject((s) => s.importJson);
   const newProject = useProject((s) => s.newProject);
 
-  const [tab, setTab] = useState<
-    'project' | 'standards' | 'construction' | 'trim' | 'appearance' | 'materials' | 'hardware' | 'labor' | 'room' | 'data'
-  >('project');
+  const tab = useRoute((s) => s.section);
+  const setTab = useRoute((s) => s.setSection);
   const [importError, setImportError] = useState<string | null>(null);
   const [roomW, setRoomW] = useState(168);
   const [roomD, setRoomD] = useState(144);
