@@ -232,19 +232,39 @@ describe('NestingView', () => {
     }
   });
 
-  it('keys each cabinet on the sheet to its colour', () => {
+  it('fills parts with their material colour and lists the cabinets on each sheet', () => {
     projectWith('base-2door', 'wall-2door');
     const { container } = render(<NestingView />);
     for (const card of container.querySelectorAll('.sheet-card')) {
-      const keyed = new Map(
-        [...card.querySelectorAll<HTMLElement>('.sheet-key-cab')].map((k) => [k.textContent, k.querySelector('i')!.style.background]),
-      );
+      const listed = new Set([...card.querySelectorAll<HTMLElement>('.sheet-key-cab')].map((k) => k.textContent!.replace(/ \d+$/, '')));
+      const fills = new Set<string>();
       for (const g of card.querySelectorAll('.sheet-part')) {
         const cab = g.querySelector('title')!.textContent!.split(' · ')[0];
-        expect(keyed.has(cab)).toBe(true);
+        expect(listed.has(cab)).toBe(true);
+        fills.add(g.querySelector('rect')!.getAttribute('fill')!);
       }
-      expect(keyed.size).toBeGreaterThan(0);
+      // One sheet is one material, so every part on it shares one colour.
+      expect(fills.size).toBe(1);
+      expect(listed.size).toBeGreaterThan(0);
     }
+  });
+
+  it('picks out one cabinet in green on every sheet, following the design selection', () => {
+    projectWith('base-2door', 'wall-2door');
+    const st = useProject.getState();
+    const [base] = st.project.cabinets;
+    st.select(base.id);
+    const { container } = render(<NestingView />);
+
+    const picked = [...container.querySelectorAll('.sheet-part.picked')];
+    expect(picked.length).toBeGreaterThan(0);
+    for (const g of picked) expect(g.querySelector('title')!.textContent).toContain(base.name);
+    expect(screen.getByText(new RegExp(`${base.name} has parts on \\d+ sheets?`))).toBeTruthy();
+
+    // Clicking the picked cabinet's name on a sheet clears it.
+    fireEvent.click(container.querySelector('.sheet-key-cab.picked')!);
+    expect(useProject.getState().selectedCabinetId).toBeNull();
+    expect(container.querySelectorAll('.sheet-part.picked').length).toBe(0);
   });
 
   it('calls out parts too big for the sheet instead of dropping them', () => {

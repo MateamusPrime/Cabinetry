@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { useProject } from '../store/useProject';
 import { generateProjectParts } from '../domain/partsGenerator';
 import { buildTakeoff, type NestedSheet, type Placement } from '../domain/nesting';
-import { isSheet } from '../domain/materials';
+import { diagramTone, isSheet } from '../domain/materials';
 import { formatFrac, money } from '../domain/units';
 import { sheetDxfName, sheetToDxf, fileSlug } from '../domain/dxf';
 import { makeZip } from '../domain/zip';
@@ -19,27 +19,16 @@ function download(filename: string, content: BlobPart, type: string) {
   URL.revokeObjectURL(url);
 }
 
-/** Distinct fills so a part on the diagram maps to its cabinet at a glance. */
-const PALETTE = [
-  '#d99a4e', '#6fa8d6', '#5fb98a', '#c084c0', '#e0705c',
-  '#e0b45c', '#7f9ed4', '#8ec9a8', '#d4a0d4', '#c98b7a',
-];
-
 /**
- * One colour per cabinet, handed out in job order, so two cabinets only
- * share a colour once the job has more cabinets than the palette has fills.
+ * Parts are drawn in the colour of the sheet they are cut from, so maple ply
+ * reads as maple and a birch drawer-box sheet reads as birch. One cabinet at
+ * a time can be picked out in the drawing's selection green across every
+ * sheet; that is how you find where a cabinet's parts landed.
  */
-function cabinetColors(order: string[], sheets: NestedSheet[]): Map<string, string> {
-  const names: string[] = [];
-  const seen = new Set<string>();
-  const onSheets = new Set(sheets.flatMap((s) => s.placements.map((p) => p.cabinetName)));
-  for (const n of [...order, ...onSheets]) {
-    if (onSheets.has(n) && !seen.has(n)) {
-      seen.add(n);
-      names.push(n);
-    }
-  }
-  return new Map(names.map((n, i) => [n, PALETTE[i % PALETTE.length]]));
+/** The cabinet a placed piece belongs to. Placements are `<part id>#<copy>`. */
+function cabinetIdOf(cabinetOf: Map<string, string>, partId: string): string | undefined {
+  const hash = partId.lastIndexOf('#');
+  return cabinetOf.get(hash >= 0 ? partId.slice(0, hash) : partId);
 }
 
 /** Width the diagram would get on a printed page, in CSS pixels. */
@@ -102,7 +91,19 @@ interface Numbered {
   p: Placement;
 }
 
-function SheetDiagram({ sheet, colors }: { sheet: NestedSheet; colors: Map<string, string> }) {
+function SheetDiagram({
+  sheet,
+  tone,
+  cabinetOf,
+  highlight,
+  onPick,
+}: {
+  sheet: NestedSheet;
+  tone: string;
+  cabinetOf: Map<string, string>;
+  highlight: string | null;
+  onPick: (cabinetId: string | null) => void;
+}) {
   const { ref, width } = useDrawingWidth();
 
   // Sheet x runs along the length (grain), y across the width. The drawing
@@ -126,9 +127,14 @@ function SheetDiagram({ sheet, colors }: { sheet: NestedSheet; colors: Map<strin
   for (const l of labelled) if (l.layout.kind === 'number') numbered.push({ n: numbered.length + 1, p: l.p });
   const numberOf = new Map(numbered.map((x) => [x.p.partId, x.n]));
 
-  const cabinetsHere = [...new Set(sheet.placements.map((p) => p.cabinetName))].sort(
-    (a, b) => [...colors.keys()].indexOf(a) - [...colors.keys()].indexOf(b),
-  );
+  // Cabinets with parts on this sheet, in the order they first appear.
+  const cabinetsHere: { id: string; name: string; count: number }[] = [];
+  for (const p of sheet.placements) {
+    const id = cabinetIdOf(cabinetOf, p.partId) ?? p.cabinetName;
+    const seen = cabinetsHere.find((c) => c.id === id);
+    if (seen) seen.count += 1;
+    else cabinetsHere.push({ id, name: p.cabinetName, count: 1 });
+  }
 
   const line = { vectorEffect: 'non-scaling-stroke' as const };
   const tick = u(5);
@@ -182,12 +188,15 @@ function SheetDiagram({ sheet, colors }: { sheet: NestedSheet; colors: Map<strin
           const dSize = u(dimSize(layout.size));
           const stackTop = cy - (nameSize + u(2) + dSize) / 2;
           return (
-            <g key={p.partId} className="sheet-part">
+            <g
+              key={p.partId}
+              className={`sheet-part${highlight && cabinetIdOf(cabinetOf, p.partId) === highlight ? ' picked' : ''}`}
+            >
               <title>
                 {p.cabinetName} · {p.name} · {size.replace(' ↻', '')}
                 {p.rotated ? ' (turned across the sheet)' : ''}
               </title>
-              <rect x={x} y={y} width={p.w} height={p.h} fill={colors.get(p.cabinetName) ?? PALETTE[0]} strokeWidth={1} style={line} />
+              <rect x={x} y={y} width={p.w} height={p.h} fill={tone} strokeWidth={1} style={line} />
               {layout.kind === 'stack' && (
                 <g transform={rotate}>
                   <text className="part-name" x={cx} y={stackTop + nameSize / 2} fontSize={nameSize} textAnchor="middle" dominantBaseline="central">
@@ -252,11 +261,17 @@ function SheetDiagram({ sheet, colors }: { sheet: NestedSheet; colors: Map<strin
       </svg>
 
       <div className="sheet-key">
+        <span className="sheet-key-label">On this sheet:</span>
         {cabinetsHere.map((c) => (
-          <span key={c} className="sheet-key-cab">
-            <i style={{ background: colors.get(c) }} />
-            {c}
-          </span>
+          <button
+            key={c.id}
+            className={`sheet-key-cab${highlight === c.id ? ' picked' : ''}`}
+            aria-pressed={highlight === c.id}
+            title={highlight === c.id ? 'Stop showing this cabinet' : 'Show this cabinet on every sheet'}
+            onClick={() => onPick(highlight === c.id ? null : c.id)}
+          >
+            {c.name} <span className="sheet-key-count">{c.count}</span>
+          </button>
         ))}
         {labelled.some((l) => l.p.rotated) && <span className="sheet-key-note">↻ turned across the sheet</span>}
       </div>
@@ -276,8 +291,10 @@ function SheetDiagram({ sheet, colors }: { sheet: NestedSheet; colors: Map<strin
 
 export function NestingView() {
   const project = useProject((s) => s.project);
+  const selectedId = useProject((s) => s.selectedCabinetId);
+  const select = useProject((s) => s.select);
 
-  const { takeoff, sheetCosts, colors } = useMemo(() => {
+  const { takeoff, sheetCosts, tones, cabinetOf } = useMemo(() => {
     const { parts } = generateProjectParts(project);
     const cabById = new Map(project.cabinets.map((c) => [c.id, c]));
     const t = buildTakeoff(
@@ -299,11 +316,10 @@ export function NestingView() {
       const mat = project.materials.find((m) => m.id === r.materialId);
       if (isSheet(mat)) costs.set(r.materialId, mat.costPerSheet);
     }
-    const colors = cabinetColors(
-      project.cabinets.map((c) => c.name),
-      t.sheetResults.flatMap((r) => r.sheets),
-    );
-    return { takeoff: t, sheetCosts: costs, colors };
+    const tones = new Map<string, string>();
+    for (const m of project.materials) if (isSheet(m)) tones.set(m.id, diagramTone(m.species));
+    const cabinetOf = new Map(parts.map((p) => [p.id, p.cabinetId]));
+    return { takeoff: t, sheetCosts: costs, tones, cabinetOf };
   }, [project]);
 
   if (takeoff.sheetResults.length === 0 && takeoff.lumberPlans.length === 0) {
@@ -316,6 +332,14 @@ export function NestingView() {
   }
 
   const totalSheets = takeoff.sheetResults.reduce((a, r) => a + r.sheets.length, 0);
+
+  // The cabinet picked out on the sheets is the one selected in the design,
+  // so choosing a cabinet there and switching here shows where it was cut.
+  const highlight = selectedId && project.cabinets.some((c) => c.id === selectedId) ? selectedId : null;
+  const highlightName = project.cabinets.find((c) => c.id === highlight)?.name;
+  const sheetsWithHighlight = highlight
+    ? takeoff.sheetResults.flatMap((r) => r.sheets).filter((s) => s.placements.some((p) => cabinetIdOf(cabinetOf, p.partId) === highlight)).length
+    : 0;
 
   const sheetDxf = (materialName: string, sheet: NestedSheet) =>
     sheetToDxf(sheet, { jobName: project.name, materialName });
@@ -340,6 +364,19 @@ export function NestingView() {
           </div>
         </div>
         <div className="page-tools">
+          <label className="sheet-pick">
+            Show parts of
+            <select value={highlight ?? ''} onChange={(e) => select(e.target.value || null)}>
+              <option value="">No cabinet</option>
+              {project.cabinets
+                .filter((c) => !c.excluded)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
+          </label>
           {totalSheets > 0 && (
             <button className="sm" onClick={exportAll} title="Every sheet as a DXF file, in one zip, for a CNC router or panel saw">
               Export DXF (.zip)
@@ -348,6 +385,12 @@ export function NestingView() {
           <button className="sm" onClick={() => window.print()}>Print</button>
         </div>
       </div>
+
+      {highlight && (
+        <div className="sheet-pick-note">
+          {highlightName} has parts on {sheetsWithHighlight} sheet{sheetsWithHighlight === 1 ? '' : 's'}, shown in green.
+        </div>
+      )}
 
       {takeoff.sheetResults.map((res) => {
         const unitCost = sheetCosts.get(res.materialId) ?? 0;
@@ -394,7 +437,13 @@ export function NestingView() {
                       DXF
                     </button>
                   </div>
-                  <SheetDiagram sheet={s} colors={colors} />
+                  <SheetDiagram
+                    sheet={s}
+                    tone={tones.get(res.materialId) ?? diagramTone('')}
+                    cabinetOf={cabinetOf}
+                    highlight={highlight}
+                    onPick={select}
+                  />
                 </div>
               ))}
             </div>

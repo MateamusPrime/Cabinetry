@@ -663,7 +663,7 @@ tr.subtotal td { font-weight: 600; background: var(--bg-3); }
 .sheet-svg text { font-family: var(--font); font-variant-numeric: tabular-nums; }
 .sheet-svg .sheet-board { fill: var(--draw-sheet); stroke: var(--draw-sheet-line); }
 .sheet-svg .sheet-trim { stroke: var(--draw-sheet-line); stroke-opacity: 0.55; }
-.sheet-svg .sheet-part rect { stroke: var(--draw-part-line); fill-opacity: 0.85; }
+.sheet-svg .sheet-part rect { stroke: var(--draw-sheet-line); fill-opacity: 1; }
 .sheet-svg .sheet-part .part-name { fill: #141a1e; font-weight: 600; }
 .sheet-svg .sheet-part .part-size { fill: rgba(20, 26, 30, 0.78); font-weight: 400; }
 .sheet-svg .sheet-dim line { stroke: var(--draw-ink-2); stroke-width: 1; }
@@ -985,3 +985,39 @@ button.link-button {
 }
 button.link-button:hover:not(:disabled) { background: none; border: none; color: var(--accent); }
 .address-fields { margin-bottom: 4px; }
+
+/* ---------- size edit: what it did to the job ---------- */
+.effect-card {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-dim);
+  border-radius: var(--radius-lg);
+  padding: 12px 14px;
+  margin: 2px 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+.effect-title { font-weight: 600; color: var(--accent-2); margin-bottom: 6px; }
+.effect-rows { margin: 0; display: grid; gap: 3px; }
+.effect-row { display: flex; justify-content: space-between; gap: 12px; }
+.effect-row dt { color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.effect-row dd { margin: 0; white-space: nowrap; color: var(--text); }
+.effect-from { color: var(--text-3); }
+.effect-to { font-weight: 600; }
+.effect-warn { margin-top: 8px; color: var(--bad); font-weight: 500; }
+.effect-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+
+/* ---------- cut diagrams: material colour, one cabinet picked out ---------- */
+.sheet-svg .sheet-part.picked rect { fill: var(--draw-selected-fill); stroke: var(--draw-selected); stroke-width: 2; fill-opacity: 1; }
+.sheet-key-label { color: var(--text-3); }
+.sheet-key .sheet-key-cab {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: var(--radius-sm);
+}
+.sheet-key .sheet-key-cab.picked { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-2); }
+.sheet-key-count { color: var(--text-3); font-weight: 400; }
+.sheet-pick { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
+.sheet-pick select { min-width: 150px; }
+.sheet-pick-note { margin: -4px 0 14px; color: var(--accent-2); font-weight: 500; }
+@media print { .sheet-pick { display: none; } }
