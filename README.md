@@ -59,8 +59,9 @@ The result lands in `dist/`. Run `npm run preview` to serve it locally.
 ## Hosting
 
 The live site is https://cabinetry.tallystickstudios.com (also reachable at
-https://cabinetry.mwfranzen55.workers.dev), a Cloudflare Worker that serves `dist/` as static assets (`wrangler.jsonc`, no Worker script). Any
-path that isn't a real file falls back to `index.html`.
+https://cabinetry.mwfranzen55.workers.dev), a Cloudflare Worker that serves `dist/` as static assets (`wrangler.jsonc`). Any
+path that isn't a real file falls back to `index.html`. The only request that
+runs Worker code is `/mcp`, the [Claude connector](#claude-connector).
 
 Cloudflare builds and deploys it itself through Workers Builds, which is
 connected to this repository: every push to `main` runs `npm run build` and
@@ -73,6 +74,35 @@ the `cabinetry` Worker (**Settings > Build > Variables and secrets**) and
 deploy again.
 
 Jobs are still stored in each visitor's own browser unless cloud sync is on.
+
+## Claude connector
+
+The same Worker answers `/mcp`, a remote MCP server (Streamable HTTP, JSON
+responses, no sessions) that lets Claude use Cabinetry's own math. Ask Claude
+"lay out a 10-foot run with a sink base and a dishwasher" and it gets back the
+layout, the cut list, the sheet layouts and the price from the code the app
+runs. Nothing is stored and no account is needed: every tool is a read-only
+calculation.
+
+| Tool | What it returns |
+| --- | --- |
+| `cabinetry_catalog` | Cabinet styles, appliances, materials and default construction |
+| `cabinetry_plan_run` | Where each cabinet lands on the wall, problems, sheets to buy, the price |
+| `cabinetry_cut_list` | Every part by material with sizes, grain, banding and notes |
+| `cabinetry_sheet_layouts` | Sheets per material and yield, optional part positions and one sheet as DXF |
+| `cabinetry_estimate` | The full priced estimate, with cost and price per cabinet |
+| `cabinetry_export_job` | A `.cabinetry.json` to open in the app (Settings > Room > Import project file) |
+
+The compute tools take either a `run` (one wall, `base` and `uppers` left to
+right, using catalog keys, with `"gap"` for a window) or a `job` exported from
+the app. Prices use the app's default rates, not a shop's saved standards.
+
+To use it, add a custom connector in Claude (**Settings > Connectors > Add
+custom connector**) with the URL `https://cabinetry.tallystickstudios.com/mcp`.
+
+Code: `src/connector/` (run spec, reports, tools, the MCP handler) and
+`src/worker/index.ts` (routing). `src/domain/jobOps.ts` holds the job
+migration and appliance stacking the app and the connector share.
 
 ## Jobs
 
@@ -454,7 +484,10 @@ src/
     dxf.ts             sheet layouts as DXF for CNC and panel saws
     zip.ts             minimal zip writer for the all-sheets download
     estimate.ts        cost roll-up and pricing
+    jobOps.ts          loading older jobs, hanging a cabinet over an appliance
     __tests__/
+  connector/         the Claude connector (MCP tools over the domain layer)
+  worker/            Cloudflare Worker entry: /mcp, everything else is static
   components/        views and controls
     __tests__/
   store/             project state and local persistence
