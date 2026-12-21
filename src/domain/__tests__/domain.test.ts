@@ -2419,6 +2419,8 @@ describe('a cabinet over an over-range microwave', () => {
     expect(cab.mountHeight).toBe(66);
     // Fills to the standard 84" top rather than hanging at 54".
     expect(cab.mountHeight! + cab.height).toBe(84);
+    // Makers cap the cabinet over the unit at 12-13" deep.
+    expect(cab.depth).toBe(12);
     expect(layoutWarnings(state())).toHaveLength(0);
   });
 
