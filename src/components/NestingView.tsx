@@ -7,7 +7,7 @@ import { isSheet } from '../domain/materials';
 import { formatFrac, money } from '../domain/units';
 import { sheetDxfName, sheetToDxf, fileSlug } from '../domain/dxf';
 import { makeZip } from '../domain/zip';
-import { chooseLayout, dimSize, WORD_GAP_EM } from './sheetLabels';
+import { chooseLayout, dimSize, textWidth, WORD_GAP_EM } from './sheetLabels';
 
 function download(filename: string, content: BlobPart, type: string) {
   const blob = new Blob([content], { type });
@@ -84,6 +84,9 @@ function useDrawingWidth() {
   return { ref, width: printing ? Math.min(width, PRINT_WIDTH_PX) : width };
 }
 
+/** Size of the sheet dimensions and the grain note, in px. */
+const DIM_PX = 11;
+
 /** Margins around the sheet for its dimensions and the grain arrow, in px. */
 const MARGIN = { top: 26, right: 6, bottom: 28, left: 30 };
 
@@ -132,6 +135,10 @@ function SheetDiagram({ sheet, colors }: { sheet: NestedSheet; colors: Map<strin
   const dimY = -u(13);
   const dimX = -u(16);
   const grainY = H + u(16);
+  const lenLabel = `${formatFrac(W)}"`;
+  const widLabel = `${formatFrac(H)}"`;
+  const lenGap = u(textWidth(lenLabel, DIM_PX) / 2 + 6);
+  const widGap = u(textWidth(widLabel, DIM_PX) / 2 + 6);
 
   return (
     <div ref={ref} className="sheet-drawing">
@@ -208,33 +215,35 @@ function SheetDiagram({ sheet, colors }: { sheet: NestedSheet; colors: Map<strin
           );
         })}
 
-        {/* Overall sheet size, as dimension lines along the top and left. */}
+        {/* Overall sheet size, as dimension lines along the top and left,
+            broken around their figures. */}
         <g className="sheet-dim">
-          <line x1={0} y1={dimY} x2={W} y2={dimY} style={line} />
+          <line x1={0} y1={dimY} x2={W / 2 - lenGap} y2={dimY} style={line} />
+          <line x1={W / 2 + lenGap} y1={dimY} x2={W} y2={dimY} style={line} />
           <line x1={0} y1={dimY - tick / 2} x2={0} y2={dimY + tick / 2} style={line} />
           <line x1={W} y1={dimY - tick / 2} x2={W} y2={dimY + tick / 2} style={line} />
-          <text x={W / 2} y={dimY} fontSize={u(11)} textAnchor="middle" dominantBaseline="central" strokeWidth={u(6)}>
-            {formatFrac(W)}"
+          <text x={W / 2} y={dimY} fontSize={u(DIM_PX)} textAnchor="middle" dominantBaseline="central">
+            {lenLabel}
           </text>
-          <line x1={dimX} y1={0} x2={dimX} y2={H} style={line} />
+          <line x1={dimX} y1={0} x2={dimX} y2={H / 2 - widGap} style={line} />
+          <line x1={dimX} y1={H / 2 + widGap} x2={dimX} y2={H} style={line} />
           <line x1={dimX - tick / 2} y1={0} x2={dimX + tick / 2} y2={0} style={line} />
           <line x1={dimX - tick / 2} y1={H} x2={dimX + tick / 2} y2={H} style={line} />
           <text
             x={dimX}
             y={H / 2}
-            fontSize={u(11)}
+            fontSize={u(DIM_PX)}
             textAnchor="middle"
             dominantBaseline="central"
-            strokeWidth={u(6)}
             transform={`rotate(-90 ${dimX} ${H / 2})`}
           >
-            {formatFrac(H)}"
+            {widLabel}
           </text>
         </g>
 
         {/* Grain runs along the sheet's length. */}
         <g className="sheet-grain">
-          <text x={0} y={grainY} fontSize={u(11)} dominantBaseline="central">
+          <text x={0} y={grainY} fontSize={u(DIM_PX)} dominantBaseline="central">
             Grain
           </text>
           <line x1={u(38)} y1={grainY} x2={u(84)} y2={grainY} style={line} />

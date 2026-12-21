@@ -15,7 +15,7 @@ export type LabelLayout =
   | { kind: 'number'; size: number; vertical: false };
 
 /** Largest and smallest name sizes tried, in CSS pixels. */
-export const LABEL_MAX_PX = 12;
+export const LABEL_MAX_PX = 13;
 export const LABEL_MIN_PX = 10;
 /** Size line sits one pixel under the name. */
 export const dimSize = (nameSize: number) => nameSize - 1;
