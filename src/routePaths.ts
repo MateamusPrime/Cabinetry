@@ -9,6 +9,7 @@ import type { ViewMode } from './store/useProject';
  *   /cut-list                  Cut list
  *   /cut-diagrams              Cut diagrams
  *   /estimate                  Estimate
+ *   /jobs                      Jobs and clients
  *   /settings                  Settings, Project section
  *   /settings/<section>        Settings, that section
  *
@@ -41,6 +42,7 @@ const VIEW_PATHS: Record<Exclude<ViewMode, 'design' | 'settings'>, string> = {
   cutlist: '/cut-list',
   nesting: '/cut-diagrams',
   estimate: '/estimate',
+  jobs: '/jobs',
 };
 
 /** Read a route out of an address path. Unknown paths open 3D Design. */

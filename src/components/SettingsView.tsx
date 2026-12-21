@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ViewSettings } from '../domain/types';
+import type { Construction, DoorMount, ViewSettings } from '../domain/types';
 import { useProject } from '../store/useProject';
 import { useRoute } from '../store/route';
 import { DimInput, Field, NumInput, PctInput, Select, Toggle } from './Inputs';
@@ -24,9 +24,10 @@ import {
   ToeKickDiagram,
 } from './ConstructionDiagrams';
 import { ShopStandardsPanel } from './ShopStandardsPanel';
-import { doorMountOptions, OverlayField } from './DoorOverlay';
+import { backTiles, baseTopTiles, ChoiceTiles, deckTiles, styleTiles } from './ChoiceTiles';
+import { OverlayField } from './DoorOverlay';
 import { ProjectClientFields } from './ProjectClientFields';
-import { BACK_STYLE_OPTIONS, BASE_TOP_OPTIONS, CARCASS_JOINERY_OPTIONS, CORNER_BLOCK_HINT } from './joineryOptions';
+import { CORNER_BLOCK_HINT } from './joineryOptions';
 
 export function SettingsView() {
   const project = useProject((s) => s.project);
@@ -69,13 +70,13 @@ export function SettingsView() {
 
   const tabs = [
     ['project', 'Project'],
-    ['standards', 'Shop Standards'],
+    ['standards', 'Shop standards'],
     ['construction', 'Construction'],
     ['trim', 'Trim'],
     ['appearance', 'Appearance'],
-    ['materials', 'Materials & Prices'],
+    ['materials', 'Materials and prices'],
     ['hardware', 'Hardware'],
-    ['labor', 'Labor & Rates'],
+    ['labor', 'Labor and rates'],
     ['room', 'Room'],
     ['data', 'Save / Load'],
   ] as const;
@@ -107,7 +108,7 @@ export function SettingsView() {
           {tab === 'standards' && <ShopStandardsPanel />}
           {tab === 'project' && (
             <div className="card" style={{ maxWidth: 520 }}>
-              <h4>Project Details</h4>
+              <h4>Project details</h4>
               <Field label="Project name">
                 <input value={project.name} onChange={(e) => update((p) => { p.name = e.target.value; })} />
               </Field>
@@ -120,7 +121,7 @@ export function SettingsView() {
                   options={project.finishes.map((f) => ({ value: f.id, label: `${f.name} — ${money(f.costPerSqFt)}/sq ft` }))}
                 />
               </Field>
-              <div className="section-title">Default Materials for New Cabinets</div>
+              <div className="section-title">Default materials for new cabinets</div>
               <Field label="Box / carcass">
                 <Select
                   value={project.defaultBoxMaterialId}
@@ -170,29 +171,28 @@ export function SettingsView() {
           )}
 
           {tab === 'construction' && (
+            <>
+            <div className="scope-line">
+              These settings build every box in <strong>{project.name}</strong>. Any cabinet can set its own joinery
+              in its editor. New jobs start from{' '}
+              <button className="link-button" onClick={() => setTab('standards')}>
+                your shop standards
+              </button>
+              .
+            </div>
             <div className="two-col">
               <div className="card">
-                <h4>Style</h4>
+                <h4>Box and doors</h4>
+                <ChoiceTiles
+                  label="Construction and door mount"
+                  value={`${d.construction}:${d.doorMount}`}
+                  tiles={styleTiles(d.overlay, d)}
+                  onChange={(v) => {
+                    const [construction, doorMount] = v.split(':') as [Construction, DoorMount];
+                    updateDefaults({ construction, doorMount });
+                  }}
+                />
                 <StyleDiagram d={d} />
-                <div className="row">
-                  <Field label="Construction">
-                    <Select
-                      value={d.construction}
-                      onChange={(v) => updateDefaults({ construction: v })}
-                      options={[
-                        { value: 'frameless', label: 'Frameless (Euro / 32mm)' },
-                        { value: 'faceFrame', label: 'Face Frame' },
-                      ]}
-                    />
-                  </Field>
-                  <Field label="Door mount">
-                    <Select
-                      value={d.doorMount}
-                      onChange={(v) => updateDefaults({ doorMount: v })}
-                      options={doorMountOptions(d.construction, d.overlay, d.doorMount)}
-                    />
-                  </Field>
-                </div>
                 {d.construction === 'faceFrame' && d.doorMount !== 'inset' && (
                   <OverlayField
                     value={d.overlay}
@@ -212,7 +212,7 @@ export function SettingsView() {
                   </Field>
                 </div>
 
-                <div className="section-title">Face Frame Stock</div>
+                <div className="section-title">Face frame stock</div>
                 <FaceFrameDiagram d={d} />
                 <div className="row">
                   <Field label="Stile width">
@@ -225,7 +225,7 @@ export function SettingsView() {
                     <DimInput value={d.frameThickness} onChange={(n) => updateDefaults({ frameThickness: n })} />
                   </Field>
                 </div>
-                <div className="section-title">Frameless Corner Clearance</div>
+                <div className="section-title">Frameless corner clearance</div>
                 <CornerClearanceDiagram d={d} />
                 <div className="row">
                   <Field label="Corner stile width" hint="Mitred into the 45 face, and matched on whatever butts it.">
@@ -249,7 +249,7 @@ export function SettingsView() {
                   door and the front beside it.
                 </div>
 
-                <div className="section-title">Face Frame Overhang</div>
+                <div className="section-title">Face frame overhang</div>
                 <FrameOverhangDiagram d={d} />
                 <Field
                   label="Overhang past the box"
@@ -261,7 +261,7 @@ export function SettingsView() {
                   />
                 </Field>
 
-                <div className="section-title">Toe Kick</div>
+                <div className="section-title">Toe kick</div>
                 <ToeKickDiagram d={d} />
                 <div className="row">
                   <Field label="Height">
@@ -300,38 +300,30 @@ export function SettingsView() {
 
               <div className="card">
                 <h4>Joinery</h4>
-                <div className="field-hint" style={{ marginTop: 0, marginBottom: 8 }}>
-                  The job standard. Any cabinet can set its own joinery in its editor.
-                </div>
                 <div className="section-title">Back</div>
+                <ChoiceTiles
+                  label="Back style"
+                  value={d.backStyle}
+                  tiles={backTiles(d.backJoineryDepth)}
+                  onChange={(v) => updateDefaults({ backStyle: v })}
+                />
                 <BackStyleDiagram backStyle={d.backStyle} depth={d.backJoineryDepth} />
                 <div className="row">
-                  <Field label="Back style">
-                    <Select
-                      value={d.backStyle}
-                      onChange={(v) => updateDefaults({ backStyle: v })}
-                      options={BACK_STYLE_OPTIONS}
-                    />
-                  </Field>
                   <Field label="Joinery depth">
                     <DimInput value={d.backJoineryDepth} onChange={(n) => updateDefaults({ backJoineryDepth: n })} />
                   </Field>
                 </div>
 
-                <div className="section-title">Deck, Top &amp; Fixed Shelves</div>
+                <div className="section-title">Deck, top and fixed shelves</div>
+                <ChoiceTiles
+                  label="Deck, top and fixed shelves"
+                  value={d.carcassJoinery}
+                  tiles={deckTiles(d.carcassDadoDepth)}
+                  onChange={(v) => updateDefaults({ carcassJoinery: v })}
+                />
                 <CarcassJoineryDiagram joinery={d.carcassJoinery} depth={d.carcassDadoDepth} />
                 <div className="row">
-                  <Field
-                    label="Deck, top &amp; fixed shelves"
-                    hint="Dado housing cuts those parts longer by the groove depth at each end."
-                  >
-                    <Select
-                      value={d.carcassJoinery}
-                      onChange={(v) => updateDefaults({ carcassJoinery: v })}
-                      options={CARCASS_JOINERY_OPTIONS}
-                    />
-                  </Field>
-                  <Field label="Dado depth">
+                  <Field label="Dado depth" hint="Dado housing cuts those parts longer by the groove depth at each end.">
                     <DimInput
                       value={d.carcassDadoDepth}
                       onChange={(n) => updateDefaults({ carcassDadoDepth: Math.max(0, n) })}
@@ -367,22 +359,21 @@ export function SettingsView() {
                     />
                   </Field>
                 </div>
-                <div className="section-title">Base Cabinet Top</div>
+                <div className="section-title">Base cabinet top</div>
+                <ChoiceTiles
+                  label="Base cabinet top"
+                  value={d.baseTopStyle}
+                  tiles={baseTopTiles(d.stretcherWidth)}
+                  onChange={(v) => updateDefaults({ baseTopStyle: v })}
+                />
                 <BaseTopDiagram style={d.baseTopStyle} stretcherWidth={d.stretcherWidth} />
                 <div className="row">
-                  <Field label="Base cabinet top">
-                    <Select
-                      value={d.baseTopStyle}
-                      onChange={(v) => updateDefaults({ baseTopStyle: v })}
-                      options={BASE_TOP_OPTIONS}
-                    />
-                  </Field>
                   <Field label="Stretcher width">
                     <DimInput value={d.stretcherWidth} onChange={(n) => updateDefaults({ stretcherWidth: n })} />
                   </Field>
                 </div>
 
-                <div className="section-title">Corner Squaring Blocks</div>
+                <div className="section-title">Corner squaring blocks</div>
                 <CornerBlocksDiagram
                   on={!!d.cornerBlocks}
                   rip={d.cornerBlockSize ?? 4}
@@ -424,7 +415,7 @@ export function SettingsView() {
                   </Field>
                 </div>
 
-                <div className="section-title">Drawer Boxes</div>
+                <div className="section-title">Drawer boxes</div>
                 <DrawerBoxDiagram d={d} />
                 <div className="row">
                   <Field label="Slide clearance" hint="Per side">
@@ -459,6 +450,7 @@ export function SettingsView() {
                 </div>
               </div>
             </div>
+            </>
           )}
 
           {tab === 'trim' && (
@@ -874,7 +866,7 @@ export function SettingsView() {
                   </Field>
                 </div>
 
-                <div className="section-title">Build Hours per Cabinet</div>
+                <div className="section-title">Build hours per cabinet</div>
                 <div className="row">
                   <Field label="Base">
                     <NumInput value={project.labor.hoursPerBaseCabinet} onChange={(n) => updateLabor({ hoursPerBaseCabinet: n })} step={0.25} suffix="hr" />
@@ -1038,7 +1030,7 @@ export function SettingsView() {
               />
               {importError && <div className="alert bad">{importError}</div>}
 
-              <div className="section-title">Start Over</div>
+              <div className="section-title">Start over</div>
               <StartOver onConfirm={() => newProject('New Project')} />
             </div>
           )}

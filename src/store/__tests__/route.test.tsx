@@ -43,9 +43,10 @@ describe('page addresses', () => {
     expect(parseRoutePath('/cut-list').view).toBe('cutlist');
     expect(parseRoutePath('/cut-diagrams').view).toBe('nesting');
     expect(parseRoutePath('/estimate').view).toBe('estimate');
+    expect(parseRoutePath('/jobs').view).toBe('jobs');
     expect(parseRoutePath('/settings')).toMatchObject({ view: 'settings', section: 'project' });
     expect(parseRoutePath('/settings/construction')).toMatchObject({ view: 'settings', section: 'construction' });
-    for (const p of ['/', '/plan', '/cut-list', '/cut-diagrams', '/estimate', '/settings', '/settings/trim']) {
+    for (const p of ['/', '/plan', '/cut-list', '/cut-diagrams', '/estimate', '/jobs', '/settings', '/settings/trim']) {
       expect(routePath(parseRoutePath(p))).toBe(p);
     }
     for (const section of SETTINGS_SECTIONS) {
