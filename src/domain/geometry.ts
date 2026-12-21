@@ -1506,7 +1506,7 @@ function runBand(upper: boolean): [number, number] {
 }
 
 /** Vertical extent of anything placed in the room. */
-function verticalExtent(item: Cabinet | Appliance): [number, number] {
+export function verticalExtent(item: Cabinet | Appliance): [number, number] {
   if ('type' in item) {
     const y = item.mountHeight ?? (item.type === 'wall' ? 54 : 0);
     return [y, y + item.height];
