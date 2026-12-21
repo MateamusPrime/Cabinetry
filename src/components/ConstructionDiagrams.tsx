@@ -744,12 +744,12 @@ export function CornerBlocksDiagram({
       <path className={cls} d={brace(ri, rearEdge, -1, 1)} />
       {on && g > 0 && (
         <>
-          <line className="dg-leader" x1={ri - g / 2 - 1} y1={frontEdge - g / 2 - 1} x2={ri - reach - 6} y2={frontEdge - reach + 2} />
-          <text className="dg-callout" x={ri - reach - 8} y={frontEdge - reach} textAnchor="end">{`screw hole ${fr(gap)}`}</text>
+          <line className="dg-leader" x1={ri - g / 2 - 1} y1={frontEdge - g / 2 - 1} x2={ri - reach - 6} y2={frontEdge - 10} />
+          <text className="dg-callout" x={ri - reach - 8} y={frontEdge - 8} textAnchor="end">{`screw hole ${fr(gap)}`}</text>
         </>
       )}
       {on && (
-        <Note x={(li + ri) / 2} y={(back + front) / 2 + 3} anchor="middle">{`${fr(rip)} rip, ends at 45°`}</Note>
+        <Note x={(li + ri) / 2} y={rearEdge + 22} anchor="middle">{`${fr(rip)} rip, ends at 45°`}</Note>
       )}
     </Diagram>
   );
