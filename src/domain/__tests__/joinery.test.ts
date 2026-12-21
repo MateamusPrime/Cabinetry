@@ -175,6 +175,22 @@ describe('older saved jobs', () => {
     expect(after).toEqual(before);
   });
 
+  it('move a block size saved under the old meaning to the new 4" rip', () => {
+    const { project } = setup({ joinery: { cornerBlocks: true, cornerBlockSize: 3 } });
+    const old = JSON.parse(JSON.stringify(project));
+    old.defaults.cornerBlockSize = 3;
+    delete old.defaults.cornerBlockGap;
+    const migrated = migrateProject(old);
+    expect(migrated.defaults.cornerBlockSize).toBe(4);
+    expect(migrated.defaults.cornerBlockGap).toBe(1);
+    expect(migrated.cabinets[0].joinery?.cornerBlockSize).toBe(4);
+    // A size someone actually typed survives.
+    const typed = JSON.parse(JSON.stringify(project));
+    typed.defaults.cornerBlockSize = 5;
+    delete typed.defaults.cornerBlockGap;
+    expect(migrateProject(typed).defaults.cornerBlockSize).toBe(5);
+  });
+
   it('still cut parts if a spec somehow lacks the block settings', () => {
     const { project, cab } = setup();
     const spec = { ...project.defaults } as Partial<Project['defaults']>;
