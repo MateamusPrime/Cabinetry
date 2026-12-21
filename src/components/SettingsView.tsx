@@ -380,19 +380,33 @@ export function SettingsView() {
                 </div>
 
                 <div className="section-title">Corner Squaring Blocks</div>
-                <CornerBlocksDiagram on={!!d.cornerBlocks} size={d.cornerBlockSize ?? 3} backStyle={d.backStyle} />
+                <CornerBlocksDiagram
+                  on={!!d.cornerBlocks}
+                  rip={d.cornerBlockSize ?? 4}
+                  gap={d.cornerBlockGap ?? 1}
+                  stretcherWidth={d.stretcherWidth}
+                  backStyle={d.backStyle}
+                />
                 <Toggle
-                  label="Glue squaring blocks into the rear corners"
+                  label="Brace the top corners with squaring blocks"
                   checked={!!d.cornerBlocks}
                   onChange={(b) => updateDefaults({ cornerBlocks: b })}
                 />
                 {d.cornerBlocks && (
-                  <Field label="Block size" hint="Leg length of each triangle. Cut as squares and split corner to corner.">
-                    <DimInput
-                      value={d.cornerBlockSize ?? 3}
-                      onChange={(n) => updateDefaults({ cornerBlockSize: Math.max(1, n) })}
-                    />
-                  </Field>
+                  <div className="row">
+                    <Field label="Block rip width" hint="Ripped from the box stock, ends cut at 45°.">
+                      <DimInput
+                        value={d.cornerBlockSize ?? 4}
+                        onChange={(n) => updateDefaults({ cornerBlockSize: Math.max(1, n) })}
+                      />
+                    </Field>
+                    <Field label="Corner hole" hint="How far the block stops short of the corner, for an install screw.">
+                      <DimInput
+                        value={d.cornerBlockGap ?? 1}
+                        onChange={(n) => updateDefaults({ cornerBlockGap: Math.max(0, n) })}
+                      />
+                    </Field>
+                  </div>
                 )}
                 <div className="field-hint">{CORNER_BLOCK_HINT}</div>
 

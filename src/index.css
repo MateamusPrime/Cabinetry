@@ -865,3 +865,5 @@ button.preset-btn small { display: block; color: var(--text-3); font-size: 12px;
 .setting-diagram .dg-dim line { stroke: var(--measure); stroke-width: 1; }
 .setting-diagram .dg-dim text { fill: var(--draw-ink); font-weight: 600; }
 .setting-diagram .dg-note { fill: var(--draw-ink-2); }
+.setting-diagram .dg-leader { stroke: var(--measure); stroke-width: 1; }
+.setting-diagram .dg-callout { fill: var(--draw-ink); font-weight: 600; }

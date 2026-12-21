@@ -38,7 +38,7 @@ export function describeJoinery(spec: ConstructionSpec): string {
         ? 'applied back'
         : `${spec.backStyle} back`;
   const top = spec.baseTopStyle === 'stretchers' ? 'stretchers on bases' : 'full tops on bases';
-  const blocks = spec.cornerBlocks ? `, ${formatFrac(spec.cornerBlockSize)}" corner blocks` : '';
+  const blocks = spec.cornerBlocks ? `, squaring blocks from a ${formatFrac(spec.cornerBlockSize)}" rip` : '';
   return `${carcass}, ${back}, ${top}${blocks}`;
 }
 
@@ -50,7 +50,8 @@ const NAMES: Record<JoineryKey, string> = {
   baseTopStyle: 'base top',
   stretcherWidth: 'stretcher width',
   cornerBlocks: 'corner blocks',
-  cornerBlockSize: 'block size',
+  cornerBlockSize: 'block rip width',
+  cornerBlockGap: 'block corner hole',
 };
 
 /** Which settings a cabinet's own joinery changes from the job's. */

@@ -37,7 +37,8 @@ export function specFor(cabinet: Cabinet, defaults: ConstructionSpec): Construct
     doorMount: cabinet.doorMount ?? defaults.doorMount,
     frameOverhang: cabinet.frameOverhang ?? defaults.frameOverhang ?? 0,
     cornerBlocks: defaults.cornerBlocks ?? false,
-    cornerBlockSize: defaults.cornerBlockSize ?? 3,
+    cornerBlockSize: defaults.cornerBlockSize ?? 4,
+    cornerBlockGap: defaults.cornerBlockGap ?? 1,
   };
   // Only keys the cabinet actually set win, so a half-filled override (or one
   // saved before a key existed) still takes the job's value for the rest.
@@ -48,6 +49,18 @@ export function specFor(cabinet: Cabinet, defaults: ConstructionSpec): Construct
     }
   }
   return spec;
+}
+
+/**
+ * The shape of a corner squaring block, measured along the side and the
+ * stretcher from the inside corner. `reach` is how far its outer edge runs
+ * each way, `gap` how far its inner edge stops short of the corner.
+ */
+export function cornerBlockShape(spec: ConstructionSpec) {
+  const rip = Math.max(1, spec.cornerBlockSize ?? 4);
+  const gap = Math.max(0, spec.cornerBlockGap ?? 1);
+  const reach = gap + rip * Math.SQRT2;
+  return { rip, gap, reach, longEdge: reach * Math.SQRT2, shortEdge: gap * Math.SQRT2 };
 }
 
 /** True when the cabinet sets any of its own joinery. */
@@ -65,7 +78,8 @@ export function joineryFrom(spec: ConstructionSpec): Required<JoineryOverride> {
     baseTopStyle: spec.baseTopStyle,
     stretcherWidth: spec.stretcherWidth,
     cornerBlocks: spec.cornerBlocks ?? false,
-    cornerBlockSize: spec.cornerBlockSize ?? 3,
+    cornerBlockSize: spec.cornerBlockSize ?? 4,
+    cornerBlockGap: spec.cornerBlockGap ?? 1,
   };
 }
 
@@ -1037,24 +1051,26 @@ export function generateCabinetParts(
 
   // --- Corner squaring blocks --------------------------------------------
   /*
-   * Four triangles, one in each rear inside corner: two on the deck, two up
-   * under the top (or the rear stretcher). Cut as squares and split corner to
-   * corner, which is how a shop actually makes them, so the cut list and the
-   * sheet takeoff count two squares rather than four odd triangles.
+   * Four braces, one under each end of the front and rear stretchers (or the
+   * top), screwed to the side. Each is a length of a rip with both ends cut
+   * at 45° the opposite way, so it lands flat on the stretcher and the side
+   * and stops short of the corner, leaving a hole for an install screw.
    */
   if (spec.cornerBlocks && corner !== 'diagonal') {
-    const size = Math.max(1, spec.cornerBlockSize ?? 3);
+    const b = cornerBlockShape(spec);
+    const under = isBase && spec.baseTopStyle === 'stretchers' ? 'stretchers' : 'top';
     add({
       name: 'Corner Squaring Block',
       category: 'cornerBlock',
       materialId: cabinet.boxMaterialId,
-      length: size,
-      width: size,
-      qty: 2,
-      grain: 'none',
+      length: b.longEdge,
+      width: b.rip,
+      qty: 4,
+      grain: 'length',
       notes:
-        `Split each square corner to corner for 4 blocks. Glue and pin one in each rear corner, ` +
-        `on the deck and under the ${isBase && spec.baseTopStyle === 'stretchers' ? 'rear stretcher' : 'top'}`,
+        `${formatFrac(b.rip)}" rip, both ends cut 45° the opposite way to ${formatFrac(snap32(b.longEdge))}" on the long edge. ` +
+        `One under each end of the front and rear ${under === 'stretchers' ? 'stretchers' : 'edges of the top'}, ` +
+        `${formatFrac(b.gap)}" short of the corner to leave a screw hole`,
     });
   }
 

@@ -333,8 +333,10 @@ describe('SettingsView construction diagrams', () => {
     )!;
     fireEvent.click(t.querySelector('input')!);
     expect(project().defaults.cornerBlocks).toBe(true);
-    setDim('Block size', '2');
-    expect(project().defaults.cornerBlockSize).toBe(2);
-    expect(title('cornerBlocks')).toMatch(/2" legs/);
+    setDim('Block rip width', '3 1/2');
+    expect(project().defaults.cornerBlockSize).toBe(3.5);
+    setDim('Corner hole', '3/4');
+    expect(project().defaults.cornerBlockGap).toBe(0.75);
+    expect(title('cornerBlocks')).toMatch(/3 1\/2" rip.*3\/4" corner hole/);
   });
 });

@@ -107,6 +107,7 @@ export const JOINERY_KEYS = [
   'stretcherWidth',
   'cornerBlocks',
   'cornerBlockSize',
+  'cornerBlockGap',
 ] as const;
 export type JoineryKey = (typeof JOINERY_KEYS)[number];
 export type JoineryOverride = Partial<Pick<ConstructionSpec, JoineryKey>>;
@@ -198,14 +199,22 @@ export interface ConstructionSpec {
   stretcherWidth: number;
 
   /**
-   * Triangular glue blocks in the four rear inside corners of the box, on the
-   * deck and under the top or rear stretcher. A back glued into a rabbet or a
+   * Upright triangular glue blocks under each end of the front and rear
+   * stretchers (or the top), tight to the sides, which stop the box racking. A back glued into a rabbet or a
    * dado already holds the box square, so these mostly earn their keep on a
    * butt-jointed box with an applied back or none. Off by default.
    */
   cornerBlocks: boolean;
-  /** Leg length of each block. Cut from squares split corner to corner. */
+  /**
+   * Width of the rip the blocks are cut from. Each block is a length of that
+   * rip with both ends cut at 45°, so it braces across the corner.
+   */
   cornerBlockSize: number;
+  /**
+   * How far the block stops short of the corner, along the side and the
+   * stretcher. The small hole it leaves takes a screw at installation.
+   */
+  cornerBlockGap: number;
 
   toeKickHeight: number;
   toeKickDepth: number;

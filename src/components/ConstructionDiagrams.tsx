@@ -668,46 +668,65 @@ export function MachiningDiagram({ d }: { d: Spec }) {
 
 export function CornerBlocksDiagram({
   on,
-  size,
+  rip,
+  gap,
+  stretcherWidth,
   backStyle,
 }: {
   on: boolean;
-  size: number;
+  rip: number;
+  gap: number;
+  stretcherWidth: number;
   backStyle: Spec['backStyle'];
 }) {
-  const k = 12;
-  const t = 12;
-  const sideX = 40;
-  const backY = 20;
-  const bt = 5;
-  const inner = sideX + t;
-  const zA = backY + bt;
-  const s = px(size, k, 6, 70);
+  // Looking at the front of the box: sides, the stretcher across the top and
+  // a brace under each end of it.
+  const k = 6;
+  const t = 9;
+  const leftX = 50;
+  const rightX = 210;
+  const top = 18;
+  const st = px(stretcherWidth, 3, 6, 18); // drawn as the stretcher's edge
+  const under = top + st;
+  const g = gap > 0 ? px(gap, k, 5, 30) : 0;
+  const reach = g + px(rip * Math.SQRT2, k, 10, 60);
+  const li = leftX + t;
+  const ri = rightX - t;
+  const brace = (x: number, dir: number) =>
+    `M${x + dir * g},${under} L${x + dir * reach},${under} L${x},${under + reach} L${x},${under + g} Z`;
   const squared = backStyle === 'rabbeted' || backStyle === 'dadoed';
   return (
     <Diagram
       id="cornerBlocks"
-      title={on ? `Corner squaring blocks, ${fr(size)} legs, in the rear corners` : 'No corner squaring blocks'}
+      title={
+        on
+          ? `Squaring blocks from a ${fr(rip)} rip under each end of the stretchers, ${fr(gap)} corner hole`
+          : 'No corner squaring blocks'
+      }
       caption={
         on
-          ? `Seen from above. A ${fr(size)} triangle is glued into each rear corner, on the deck and under the top: four a cabinet.${squared ? ' Your back is already let into the sides, which squares the box on its own.' : ''}`
+          ? `Looking at the front. Each block is a ${fr(rip)} rip with both ends cut at 45°, screwed under the end of a stretcher and to the side, front and rear: four a cabinet. It stops ${fr(gap)} short of the corner, leaving a hole for an install screw.`
           : `Off. ${squared ? 'The back is let into the sides, which squares the box without blocks.' : 'Worth turning on for a butt-jointed box with an applied back or none.'}`
       }
     >
-      <rect className="dg-box" x={sideX} y={backY} width={t} height={90} />
-      <rect className="dg-box" x={220 - t} y={backY} width={t} height={90} />
-      {backStyle !== 'none' && <rect className="dg-back" x={sideX} y={backY} width={180} height={bt} />}
-      <rect className="dg-deck" x={inner} y={zA} width={220 - t - inner} height={85} />
-      <path
-        className={on ? 'dg-hi' : 'dg-dashed'}
-        d={`M${inner},${zA} H${inner + s} L${inner},${zA + s} Z`}
-      />
-      <path
-        className={on ? 'dg-hi' : 'dg-dashed'}
-        d={`M${220 - t},${zA} H${220 - t - s} L${220 - t},${zA + s} Z`}
-      />
-      <Note x={130} y={100} anchor="middle">deck, seen from above</Note>
-      {on && <DimH x1={inner} x2={inner + s} y={zA + s + 12} label={`${fr(size)} legs`} />}
+      <rect className="dg-box" x={leftX} y={top} width={t} height={96} />
+      <rect className="dg-box" x={rightX - t} y={top} width={t} height={96} />
+      <rect className="dg-box" x={li} y={top} width={ri - li} height={st} />
+      <Note x={(li + ri) / 2} y={top - 4} anchor="middle">{`stretcher ${fr(stretcherWidth)}`}</Note>
+      <path className={on ? 'dg-hi' : 'dg-dashed'} d={brace(li, 1)} />
+      <path className={on ? 'dg-hi' : 'dg-dashed'} d={brace(ri, -1)} />
+      <Note x={leftX - 4} y={100} anchor="end">side</Note>
+      {on && (
+        <>
+          {g > 0 && (
+            <>
+              <line className="dg-leader" x1={li + g / 2 + 1} y1={under + g / 2 + 1} x2={li + reach + 4} y2={under + 14} />
+              <text className="dg-callout" x={li + reach + 6} y={under + 17}>{`screw hole ${fr(gap)}`}</text>
+            </>
+          )}
+          <Note x={(li + ri) / 2} y={under + 58} anchor="middle">{`${fr(rip)} rip, ends at 45°`}</Note>
+        </>
+      )}
     </Diagram>
   );
 }
