@@ -27,6 +27,8 @@ import { formatFrac, formatIn } from '../domain/units';
 import { isEdgeband, isLumber, isSheet } from '../domain/materials';
 import { bridgeBottomForMicrowave } from '../domain/defaults';
 import { CabinetRunTools } from './RunTools';
+import { EditEffectCard } from './EditEffect';
+import { useEffect, useState } from 'react';
 
 /** Shared by finished ends, finished backs and bar walls so they read alike. */
 export const PANEL_STYLE_OPTIONS: { value: PanelStyle; label: string }[] = [
@@ -52,6 +54,16 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
   const removeCabinet = useProject((s) => s.removeCabinet);
 
   const set = (patch: Partial<Cabinet>) => updateCabinet(cabinet.id, patch);
+
+  /*
+   * The job as it stood when you started on this cabinet's size, so the panel
+   * can show what the new size did to the run, the neighbours and the price.
+   */
+  const [sizeBase, setSizeBase] = useState<{ id: string; project: Project } | null>(null);
+  useEffect(() => setSizeBase(null), [cabinet.id]);
+  const holdSizeBase = () => {
+    if (!sizeBase || sizeBase.id !== cabinet.id) setSizeBase({ id: cabinet.id, project });
+  };
   const spec = specFor(cabinet, project.defaults);
   const layout = computeFaceLayout(cabinet, spec, project.materials, crownContext(cabinet, project));
   const { parts, warnings } = generateCabinetParts(cabinet, project);
@@ -88,7 +100,7 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
       <CabinetRunTools cabinet={cabinet} project={project} />
 
       <div className="section-title">Size &amp; Position</div>
-      <div className="row">
+      <div className="row" onFocusCapture={holdSizeBase}>
         <Field label="Width">
           <DimInput value={cabinet.width} onChange={(n) => set({ width: n })} />
         </Field>
@@ -99,6 +111,18 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
           <DimInput value={cabinet.depth} onChange={(n) => set({ depth: n })} />
         </Field>
       </div>
+      {sizeBase && sizeBase.id === cabinet.id && (
+        <EditEffectCard
+          before={sizeBase.project}
+          project={project}
+          cabinetId={cabinet.id}
+          onPutBack={(sizes) => {
+            set(sizes);
+            setSizeBase(null);
+          }}
+          onDone={() => setSizeBase(null)}
+        />
+      )}
       <Field label="Mounted on" hint="Cabinets on a wall follow it automatically; free-standing ones are positioned by hand.">
         <select
           value={cabinet.wallId ?? ''}

@@ -211,6 +211,37 @@ export function speciesColor(species: string): string {
 }
 
 /**
+ * Fill for a part on a cut diagram: the colour of the material it is cut
+ * from, lifted toward white where the wood is dark (walnut, cherry) so the
+ * part's name and size stay readable in dark ink on top of it.
+ */
+export function diagramTone(species: string): string {
+  let hex = speciesColor(species);
+  for (let i = 0; i < 12 && luminance(hex) < 0.42; i++) hex = mixWhite(hex, 0.18);
+  return hex;
+}
+
+function channels(hex: string): [number, number, number] {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+}
+
+/** WCAG relative luminance of a #rrggbb colour. */
+export function luminance(hex: string): number {
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const [r, g, b] = channels(hex);
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+function mixWhite(hex: string, amount: number): string {
+  const [r, g, b] = channels(hex).map((c) => Math.round(c + (255 - c) * amount));
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+/**
  * Darken a hex colour toward black. Used for recessed surfaces like the toe
  * kick, which need to read as "in shadow" rather than as a hard black hole
  * punched through a light-coloured presentation render.
