@@ -22,6 +22,7 @@ import {
   StyleDiagram,
   ToeKickDiagram,
 } from './ConstructionDiagrams';
+import { ShopStandardsPanel } from './ShopStandardsPanel';
 import { BACK_STYLE_OPTIONS, BASE_TOP_OPTIONS, CARCASS_JOINERY_OPTIONS, CORNER_BLOCK_HINT } from './joineryOptions';
 
 export function SettingsView() {
@@ -46,7 +47,7 @@ export function SettingsView() {
   const newProject = useProject((s) => s.newProject);
 
   const [tab, setTab] = useState<
-    'project' | 'construction' | 'trim' | 'appearance' | 'materials' | 'hardware' | 'labor' | 'room' | 'data'
+    'project' | 'standards' | 'construction' | 'trim' | 'appearance' | 'materials' | 'hardware' | 'labor' | 'room' | 'data'
   >('project');
   const [importError, setImportError] = useState<string | null>(null);
   const [roomW, setRoomW] = useState(168);
@@ -66,6 +67,7 @@ export function SettingsView() {
 
   const tabs = [
     ['project', 'Project'],
+    ['standards', 'Shop Standards'],
     ['construction', 'Construction'],
     ['trim', 'Trim'],
     ['appearance', 'Appearance'],
@@ -81,7 +83,9 @@ export function SettingsView() {
       <div className="page-head">
         <div>
           <h2>Settings</h2>
-          <div className="field-hint">Shop standards, prices and the room. Changes apply to the open job.</div>
+          <div className="field-hint">
+            Changes apply to the open job. Save them as your shop standards and every new job starts from them.
+          </div>
         </div>
       </div>
       <div className="settings-layout">
@@ -98,6 +102,7 @@ export function SettingsView() {
           ))}
         </nav>
         <div className="settings-body">
+          {tab === 'standards' && <ShopStandardsPanel />}
           {tab === 'project' && (
             <div className="card" style={{ maxWidth: 520 }}>
               <h4>Project Details</h4>

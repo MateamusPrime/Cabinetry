@@ -3,19 +3,22 @@
 #
 # Run on the server that hosts Supabase:
 #
-#   sudo bash setup-cabinetry.sh [path/to/migration.sql]
+#   sudo bash setup-cabinetry.sh [path/to/migration.sql ...]
 #
 # sudo is needed wherever the Supabase .env is readable only by root (the
 # usual case for a server install, such as /srv/supabase/.env). Without sudo
 # the script tries `sudo -n` for each step that needs root and stops with a
 # clear message if that isn't allowed.
 #
-# With no path, the migration is downloaded from the Cabinetry repo on GitHub.
+# With no paths, every migration is downloaded from the Cabinetry repo on
+# GitHub and applied in order. With paths, those files are applied in the
+# order given.
 #
 # What it does, in order, stopping at the first problem:
 #   1. Finds the Supabase database and API (PostgREST) containers.
-#   2. Applies the migration: creates the `cabinetry` schema and its jobs
-#      table. Nothing outside that schema is created, changed or dropped.
+#   2. Applies the migrations: creates the `cabinetry` schema, its jobs table
+#      and its shop standards table. Nothing outside that schema is created,
+#      changed or dropped.
 #   3. Adds `cabinetry` to PGRST_DB_SCHEMAS in the Supabase .env (after
 #      copying the .env to a timestamped backup) and recreates only the API
 #      container so it serves the new schema. That restart takes a few
@@ -23,11 +26,17 @@
 #   4. Prints the URL and anon key to give the Cabinetry build, and the
 #      commands for adding the site address to the allowed redirect URLs.
 #
-# Running it again is safe: the migration is idempotent and the .env is left
-# alone if `cabinetry` is already listed.
+# Running it again is safe: the migrations are idempotent and the .env is
+# left alone if `cabinetry` is already listed. A server set up before a new
+# migration arrived gets it by running this again.
 set -euo pipefail
 
-MIGRATION_URL="https://raw.githubusercontent.com/MateamusPrime/Cabinetry/main/supabase/migrations/20261205000000_cabinetry_schema.sql"
+MIGRATION_BASE="https://raw.githubusercontent.com/MateamusPrime/Cabinetry/main/supabase/migrations"
+# In the order they must run.
+MIGRATIONS=(
+  20261205000000_cabinetry_schema.sql
+  20261221000000_shop_standards.sql
+)
 
 say() { printf '\n== %s\n' "$*"; }
 die() { printf '\nSTOPPED: %s\n' "$*" >&2; exit 1; }
@@ -96,19 +105,28 @@ COMPOSE_ARGS=(-p "$PROJECT" --project-directory "$DIR")
 IFS=',' read -ra CFG <<< "$FILES"
 for f in "${CFG[@]}"; do COMPOSE_ARGS+=(-f "$f"); done
 
-say "Applying the migration"
-TMP=""
+say "Applying the migrations"
+apply_sql() {
+  "${DOCKER[@]}" exec -i "$DB" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < "$1"
+}
 if [ $# -ge 1 ]; then
-  SQL="$1"
+  for SQL in "$@"; do
+    [ -r "$SQL" ] || die "cannot read $SQL"
+    echo "-- $SQL"
+    apply_sql "$SQL"
+  done
 else
   TMP=$(mktemp)
-  curl -fsSL "$MIGRATION_URL" -o "$TMP" || die "could not download the migration"
-  SQL="$TMP"
+  trap 'rm -f "$TMP"' EXIT
+  for NAME in "${MIGRATIONS[@]}"; do
+    echo "-- $NAME"
+    curl -fsSL "$MIGRATION_BASE/$NAME" -o "$TMP" || die "could not download $NAME"
+    apply_sql "$TMP"
+  done
 fi
-"${DOCKER[@]}" exec -i "$DB" psql -v ON_ERROR_STOP=1 -U postgres -d postgres < "$SQL"
-[ -n "$TMP" ] && rm -f "$TMP"
 "${DOCKER[@]}" exec "$DB" psql -tA -U postgres -d postgres \
-  -c "select 'cabinetry.jobs is ready (' || count(*) || ' rows)' from cabinetry.jobs"
+  -c "select 'cabinetry.jobs is ready (' || count(*) || ' rows)' from cabinetry.jobs" \
+  -c "select 'cabinetry.shop_standards is ready (' || count(*) || ' rows)' from cabinetry.shop_standards"
 
 say "Exposing the cabinetry schema to the API"
 echo "compose project: $PROJECT ($DIR), service: $SERVICE"

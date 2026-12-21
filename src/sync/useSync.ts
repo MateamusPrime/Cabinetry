@@ -4,6 +4,8 @@ import { syncConfig } from './config';
 import { syncOnce, type JobsApi } from './engine';
 import { readLedger, writeLedger } from './ledger';
 import { clearSession, loadSession, needsRefresh, saveSession } from './session';
+import { onStandardsSaved, useShopStandards } from '../store/shopStandards';
+import { syncStandards } from './standards';
 import { createSupabase, NetworkError, SupabaseError, type Session, type SupabaseApi } from './supabase';
 
 /**
@@ -54,6 +56,8 @@ let again = false;
 type RemoteChangeListener = (ids: string[]) => void;
 type SignInListener = () => void;
 const remoteChangeListeners = new Set<RemoteChangeListener>();
+// A save of the shop standards goes up like a job save does.
+onStandardsSaved(() => requestSync());
 const signInListeners = new Set<SignInListener>();
 
 /** True when changes made now will reach the cloud. */
@@ -89,6 +93,7 @@ export function resetSyncForTests(): void {
   timer = null;
   inFlight = null;
   again = false;
+  useShopStandards.getState().setCloud('local');
   // Listeners stay: the project store registers them once, at import.
   useSync.setState({
     status: 'off',
@@ -138,6 +143,7 @@ export const useSync = create<SyncState>((set, get) => {
     clearSession();
     if (timer) clearTimeout(timer);
     timer = null;
+    useShopStandards.getState().setCloud('local');
     set({ status: 'signedOut', email: null, message });
   };
 
@@ -188,6 +194,25 @@ export const useSync = create<SyncState>((set, get) => {
     }
   };
 
+  /** Shop standards ride along with each sync; trouble there never stops job sync. */
+  const runStandards = async (a: SupabaseApi, userId: string) => {
+    const standards = useShopStandards.getState();
+    try {
+      const r = await syncStandards(
+        {
+          pull: () => authed((t) => a.pullStandards(t)),
+          push: (row) => authed((t) => a.pushStandards(t, row)),
+        },
+        userId,
+      );
+      if (r === 'pulled') standards.reload();
+      standards.setCloud(r === 'missing' ? 'missing' : 'synced');
+    } catch (e) {
+      if (e instanceof NetworkError) throw e;
+      standards.setCloud('local');
+    }
+  };
+
   const runSync = async () => {
     if (!api || !session) return;
     set({ status: 'syncing' });
@@ -204,6 +229,8 @@ export const useSync = create<SyncState>((set, get) => {
         set((st) => ({ libraryVersion: st.libraryVersion + 1 }));
         for (const fn of remoteChangeListeners) fn(result.changed);
       }
+      await runStandards(a, userId);
+      if (!session) return;
       set({ status: 'idle', lastSyncedAt: new Date().toISOString(), message: null });
     } catch (e) {
       if (!session) return; // endSession already explained it
