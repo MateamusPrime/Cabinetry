@@ -324,3 +324,23 @@ describe('CabinetEditor joinery', () => {
     expect(generateProjectParts(project()).parts.some((p) => p.category === 'cornerBlock')).toBe(false);
   });
 });
+
+describe('face frame door overlay', () => {
+  it('names the overlay as an amount and lets one cabinet set its own', () => {
+    useProject.getState().newProject('Overlay');
+    useProject.getState().updateDefaults({ construction: 'faceFrame', doorMount: 'fullOverlay', overlay: 0.5 });
+    useProject.getState().setActiveWall(project().room.walls[0].id);
+    useProject.getState().addCabinet('base-2door');
+    view = render(<CabinetEditor cabinet={cabinet()} project={project()} />);
+    const select = row('Door mount').querySelector('select') as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['1/2" overlay', 'Inset']);
+
+    fireEvent.click(screen.getByRole('button', { name: '1 1/4" (full)' }));
+    expect(cabinet().overlay).toBe(1.25);
+    expect(project().defaults.overlay).toBe(0.5);
+
+    reopen();
+    fireEvent.click(screen.getByRole('button', { name: "Use the job's overlay" }));
+    expect(cabinet().overlay).toBeUndefined();
+  });
+});

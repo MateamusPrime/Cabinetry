@@ -12,7 +12,7 @@ import type {
   Project,
 } from './types';
 import { materialThickness } from './materials';
-import { formatFrac, snap32 } from './units';
+import { formatFrac, formatIn, snap32 } from './units';
 
 /**
  * Material id for trim bought by the linear foot rather than milled from
@@ -29,12 +29,27 @@ const ALL: EdgeFlags = { front: true, back: true, left: true, right: true };
 let partSeq = 0;
 const nextId = () => `p${(partSeq++).toString(36)}`;
 
+/** How a door hangs, in shop words: "1/2" overlay on face frame". */
+function doorNote(spec: ConstructionSpec): string {
+  const ff = spec.construction === 'faceFrame';
+  const how =
+    spec.doorMount === 'inset'
+      ? 'Inset'
+      : ff
+        ? `${formatIn(spec.doorMount === 'halfOverlay' ? spec.overlay / 2 : spec.overlay)} overlay`
+        : spec.doorMount === 'halfOverlay'
+          ? 'Half overlay'
+          : 'Full overlay';
+  return `${how} on ${ff ? 'face frame' : 'frameless box'}`;
+}
+
 /** Resolve the construction settings for one cabinet against project defaults. */
 export function specFor(cabinet: Cabinet, defaults: ConstructionSpec): ConstructionSpec {
   const spec: ConstructionSpec = {
     ...defaults,
     construction: cabinet.construction ?? defaults.construction,
     doorMount: cabinet.doorMount ?? defaults.doorMount,
+    overlay: cabinet.overlay ?? defaults.overlay,
     frameOverhang: cabinet.frameOverhang ?? defaults.frameOverhang ?? 0,
     cornerBlocks: defaults.cornerBlocks ?? false,
     cornerBlockSize: defaults.cornerBlockSize ?? 4,
@@ -1380,7 +1395,7 @@ export function generateCabinetParts(
         qty: op.frontCount,
         grain: 'length',
         banded: ALL,
-        notes: `${spec.doorMount} on ${spec.construction === 'faceFrame' ? 'face frame' : 'frameless box'}`,
+        notes: doorNote(spec),
       });
     } else {
       const idx = op.drawerIndex ?? 0;

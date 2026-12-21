@@ -23,6 +23,7 @@ import {
   ToeKickDiagram,
 } from './ConstructionDiagrams';
 import { ShopStandardsPanel } from './ShopStandardsPanel';
+import { doorMountOptions, OverlayField } from './DoorOverlay';
 import { BACK_STYLE_OPTIONS, BASE_TOP_OPTIONS, CARCASS_JOINERY_OPTIONS, CORNER_BLOCK_HINT } from './joineryOptions';
 
 export function SettingsView() {
@@ -191,14 +192,17 @@ export function SettingsView() {
                     <Select
                       value={d.doorMount}
                       onChange={(v) => updateDefaults({ doorMount: v })}
-                      options={[
-                        { value: 'fullOverlay', label: 'Full Overlay' },
-                        { value: 'halfOverlay', label: 'Half Overlay' },
-                        { value: 'inset', label: 'Inset' },
-                      ]}
+                      options={doorMountOptions(d.construction, d.overlay, d.doorMount)}
                     />
                   </Field>
                 </div>
+                {d.construction === 'faceFrame' && d.doorMount !== 'inset' && (
+                  <OverlayField
+                    value={d.overlay}
+                    onChange={(n) => updateDefaults({ overlay: n })}
+                    hint="How far each door laps onto the face frame, per side. Any cabinet can set its own."
+                  />
+                )}
 
                 <div className="section-title">Reveals</div>
                 <RevealsDiagram d={d} />
@@ -208,9 +212,6 @@ export function SettingsView() {
                   </Field>
                   <Field label="Between fronts" hint="Door pair / stacked drawers">
                     <DimInput value={d.revealBetween} onChange={(n) => updateDefaults({ revealBetween: n })} />
-                  </Field>
-                  <Field label="Overlay" hint="Face frame only">
-                    <DimInput value={d.overlay} onChange={(n) => updateDefaults({ overlay: n })} />
                   </Field>
                 </div>
 

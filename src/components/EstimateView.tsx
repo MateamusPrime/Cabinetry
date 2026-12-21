@@ -4,6 +4,7 @@ import { computeEstimate, linearFeet } from '../domain/estimate';
 import { formatFrac, money } from '../domain/units';
 import type { CostLine } from '../domain/estimate';
 import { NumInput, PctInput, Toggle } from './Inputs';
+import { describeDoorMount } from './DoorOverlay';
 
 function LineTable({ title, lines, showUnit = true }: { title: string; lines: CostLine[]; showUnit?: boolean }) {
   if (lines.length === 0) return null;
@@ -396,7 +397,7 @@ function ClientQuote() {
       <h4>Specification</h4>
       <table style={{ marginBottom: 16 }}>
         <tbody>
-          <tr><td>Construction</td><td>{project.defaults.construction === 'frameless' ? 'Frameless (full access)' : 'Face frame'}, {project.defaults.doorMount === 'inset' ? 'inset' : project.defaults.doorMount === 'halfOverlay' ? 'half overlay' : 'full overlay'} doors</td></tr>
+          <tr><td>Construction</td><td>{project.defaults.construction === 'frameless' ? 'Frameless (full access)' : 'Face frame'}, {describeDoorMount(project.defaults.construction, project.defaults.doorMount, project.defaults.overlay)} doors</td></tr>
           <tr><td>Cabinet boxes</td><td>{boxMat?.name}</td></tr>
           <tr><td>Doors and fronts</td><td>{faceMat?.name}</td></tr>
           <tr><td>Finish</td><td>{finish?.name}</td></tr>

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ConstructionSpec } from '../domain/types';
 import { formatFrac } from '../domain/units';
+import { describeDoorMount } from './DoorOverlay';
 
 /*
  * Small explanatory drawings for Settings > Construction.
@@ -123,13 +124,26 @@ export function StyleDiagram({ d }: { d: Spec }) {
     doorX0 = openL + 1.5;
     doorX1 = openR - 1.5;
     doorY = faceY - doorT;
+  } else if (framed) {
+    // Drawn to scale against the stile, so 1/2" on a 1 1/2" stile laps a third of it.
+    const inches = d.doorMount === 'halfOverlay' ? d.overlay / 2 : d.overlay;
+    const stileIn = d.frameStileWidth > 0 ? d.frameStileWidth : 1.5;
+    const lap = Math.max(2, Math.min(stile + 2, (inches / stileIn) * stile));
+    doorX0 = openL - lap;
+    doorX1 = openR + lap;
+    doorY = faceY + 1;
   } else {
     const lap = d.doorMount === 'fullOverlay' ? (openL - outerL) - 2 : (openL - outerL) / 2;
     doorX0 = openL - lap;
     doorX1 = openR + lap;
     doorY = faceY + 1;
   }
-  const title = `${framed ? 'Face frame' : 'Frameless'} cabinet, ${d.doorMount === 'inset' ? 'inset' : d.doorMount === 'halfOverlay' ? 'half overlay' : 'full overlay'} door, seen from above`;
+  const title = `${framed ? 'Face frame' : 'Frameless'} cabinet, ${describeDoorMount(d.construction, d.doorMount, d.overlay)} door, seen from above`;
+  const ffInches = d.doorMount === 'halfOverlay' ? d.overlay / 2 : d.overlay;
+  const mountText =
+    framed && d.doorMount !== 'inset'
+      ? `${fr(ffInches)} overlay: the door laps ${fr(ffInches)} onto the frame on each side of the opening.`
+      : MOUNT_TEXT[d.doorMount];
   return (
     <Diagram
       id="style"
@@ -139,7 +153,7 @@ export function StyleDiagram({ d }: { d: Spec }) {
           {framed
             ? 'Face frame: a hardwood frame on the front of the box carries the doors.'
             : 'Frameless: the doors hang straight on the box sides, for full access.'}{' '}
-          {MOUNT_TEXT[d.doorMount]}
+          {mountText}
         </>
       }
     >
