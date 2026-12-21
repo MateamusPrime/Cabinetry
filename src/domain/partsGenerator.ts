@@ -38,7 +38,7 @@ export function specFor(cabinet: Cabinet, defaults: ConstructionSpec): Construct
     frameOverhang: cabinet.frameOverhang ?? defaults.frameOverhang ?? 0,
     cornerBlocks: defaults.cornerBlocks ?? false,
     cornerBlockSize: defaults.cornerBlockSize ?? 4,
-    cornerBlockGap: defaults.cornerBlockGap ?? 1,
+    cornerBlockGap: defaults.cornerBlockGap ?? 2,
   };
   // Only keys the cabinet actually set win, so a half-filled override (or one
   // saved before a key existed) still takes the job's value for the rest.
@@ -58,7 +58,7 @@ export function specFor(cabinet: Cabinet, defaults: ConstructionSpec): Construct
  */
 export function cornerBlockShape(spec: ConstructionSpec) {
   const rip = Math.max(1, spec.cornerBlockSize ?? 4);
-  const gap = Math.max(0, spec.cornerBlockGap ?? 1);
+  const gap = Math.max(0, spec.cornerBlockGap ?? 2);
   const reach = gap + rip * Math.SQRT2;
   return { rip, gap, reach, longEdge: reach * Math.SQRT2, shortEdge: gap * Math.SQRT2 };
 }
@@ -79,7 +79,7 @@ export function joineryFrom(spec: ConstructionSpec): Required<JoineryOverride> {
     stretcherWidth: spec.stretcherWidth,
     cornerBlocks: spec.cornerBlocks ?? false,
     cornerBlockSize: spec.cornerBlockSize ?? 4,
-    cornerBlockGap: spec.cornerBlockGap ?? 1,
+    cornerBlockGap: spec.cornerBlockGap ?? 2,
   };
 }
 
