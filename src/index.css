@@ -359,10 +359,15 @@ button.tab.active::after { background: var(--accent); }
 .job-stats b { font-weight: 600; color: var(--text); }
 .job-stats .price { font-weight: 600; color: var(--accent-2); font-size: 13px; }
 
-.undo-redo { gap: 2px; padding-left: 4px; }
-.undo-redo button { width: 32px; padding: 0; display: grid; place-items: center; color: var(--text-2); }
-.undo-redo button:disabled { opacity: 0.35; cursor: default; }
-.undo-redo svg { width: 16px; height: 16px; }
+/* Lives inside .job, so it lays itself out rather than relying on .topbar > *. */
+.undo-redo { display: flex; flex-direction: row; align-items: center; gap: 6px; flex-shrink: 0; }
+.undo-redo button {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 30px; padding: 4px 11px; font-size: 13px; font-weight: 500;
+  color: var(--text); white-space: nowrap;
+}
+.undo-redo button:disabled { opacity: 0.4; cursor: default; }
+.undo-redo svg { width: 18px; height: 18px; flex-shrink: 0; }
 .theme-toggle { padding-left: 4px; }
 .theme-toggle button { width: 32px; padding: 0; display: grid; place-items: center; color: var(--text-2); }
 .theme-toggle svg { width: 16px; height: 16px; }
