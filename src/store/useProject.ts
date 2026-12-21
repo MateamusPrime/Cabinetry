@@ -211,6 +211,58 @@ function loadProject(): Project {
   return makeProject('Kitchen Remodel');
 }
 
+/** How many steps Undo can go back. Each is a full copy of the job. */
+export const HISTORY_LIMIT = 100;
+/**
+ * Changes to the same field this close together are one step, so typing
+ * "36" and then "36.5" is one undo, not four.
+ */
+export const COALESCE_MS = 1000;
+
+/**
+ * What the last change was made from, so a burst of typing in one box (or one
+ * drag in the plan) becomes a single undo step. Anything else gets its own.
+ */
+function editSource(): string | null {
+  if (typeof document === 'undefined') return null;
+  const el = document.activeElement as HTMLElement | null;
+  if (!el) return null;
+  const tag = el.tagName;
+  // Ticks and dropdown picks are single, deliberate choices: one step each.
+  const typed =
+    tag === 'TEXTAREA' ||
+    el.isContentEditable ||
+    (tag === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'file', 'color'].includes((el as HTMLInputElement).type));
+  return typed ? `field:${elementKey(el)}` : null;
+}
+
+// A stable identity for an element without leaking it into state.
+const elementKeys = new WeakMap<Element, number>();
+let nextElementKey = 1;
+function elementKey(el: Element): number {
+  let k = elementKeys.get(el);
+  if (!k) {
+    k = nextElementKey++;
+    elementKeys.set(el, k);
+  }
+  return k;
+}
+
+interface History {
+  past: Project[];
+  future: Project[];
+  lastKey: string | null;
+  lastAt: number;
+}
+const history: History = { past: [], future: [], lastKey: null, lastAt: 0 };
+
+function resetHistory() {
+  history.past = [];
+  history.future = [];
+  history.lastKey = null;
+  history.lastAt = 0;
+}
+
 function persist(p: Project) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(p));
@@ -239,6 +291,13 @@ interface ProjectState {
   setActiveWall: (id: string) => void;
   toggleDimensions: () => void;
   toggleDoors: () => void;
+
+  /** True when there is a change Undo can take back. */
+  canUndo: boolean;
+  /** True when there is an undone change Redo can put back. */
+  canRedo: boolean;
+  undo: () => void;
+  redo: () => void;
 
   update: (fn: (p: Project) => void) => void;
   setProject: (p: Project) => void;
@@ -329,15 +388,55 @@ interface ProjectState {
 }
 
 export const useProject = create<ProjectState>((set, get) => {
-  const commit = (fn: (p: Project) => void) => {
+  /**
+   * Apply a change to the open job. The job as it stood before goes on the
+   * undo history, unless this change continues the one just made (more typing
+   * in the same box, or the same drag), in which case they share one step.
+   */
+  const commit = (fn: (p: Project) => void, key: string | null = editSource()) => {
     set((state) => {
-      const next: Project = JSON.parse(JSON.stringify(state.project));
+      const before = state.project;
+      const next: Project = JSON.parse(JSON.stringify(before));
       fn(next);
       next.updatedAt = new Date().toISOString();
       persist(next);
-      return { project: next };
+
+      const now = Date.now();
+      const continues =
+        key !== null && key === history.lastKey && now - history.lastAt < COALESCE_MS && history.past.length > 0;
+      if (!continues) {
+        history.past.push(before);
+        if (history.past.length > HISTORY_LIMIT) history.past.shift();
+      }
+      history.future = [];
+      history.lastKey = key;
+      history.lastAt = now;
+      return { project: next, canUndo: true, canRedo: false };
     });
     scheduleLibrarySave();
+  };
+
+  /** Put a job from the history back, stamped now so sync treats it as the newest edit. */
+  const restore = (from: Project[], to: Project[]) => {
+    const target = from.pop();
+    if (!target) return;
+    const current = get().project;
+    to.push(current);
+    const next: Project = JSON.parse(JSON.stringify(target));
+    next.updatedAt = new Date().toISOString();
+    persist(next);
+    // A step taken after Undo or Redo always starts its own history entry.
+    history.lastKey = null;
+    history.lastAt = 0;
+    set({ project: next, canUndo: history.past.length > 0, canRedo: history.future.length > 0 });
+    scheduleLibrarySave();
+  };
+
+  /** Switching to a different job: its history starts empty. */
+  const replaceJob = (p: Project, extra: Partial<ProjectState> = {}) => {
+    resetHistory();
+    persist(p);
+    set({ project: p, selectedCabinetId: null, canUndo: false, canRedo: false, ...extra });
   };
 
   return {
@@ -350,6 +449,11 @@ export const useProject = create<ProjectState>((set, get) => {
     view: 'design',
     showDimensions: true,
     showDoors: true,
+    canUndo: false,
+    canRedo: false,
+
+    undo: () => restore(history.past, history.future),
+    redo: () => restore(history.future, history.past),
 
     setView: (v) => set({ view: v }),
     // Selecting one clears the other — the editor panel shows a single item.
@@ -377,14 +481,9 @@ export const useProject = create<ProjectState>((set, get) => {
     toggleDoors: () => set((s) => ({ showDoors: !s.showDoors })),
 
     update: commit,
-    setProject: (p) => {
-      persist(p);
-      set({ project: p, selectedCabinetId: null });
-    },
+    setProject: (p) => replaceJob(p),
     newProject: (name = 'New Project') => {
-      const p = makeProjectFrom(name, currentStandards());
-      persist(p);
-      set({ project: p, selectedCabinetId: null, view: 'design' });
+      replaceJob(makeProjectFrom(name, currentStandards()), { view: 'design' });
     },
 
     applyShopStandards: () => {
@@ -692,7 +791,7 @@ export const useProject = create<ProjectState>((set, get) => {
           cab.x = snap(x);
           cab.z = snap(z);
         }
-      }),
+      }, `move:${kind}:${id}`),
 
     updateDefaults: (patch) =>
       commit((p) => {
@@ -1027,9 +1126,7 @@ export const useProject = create<ProjectState>((set, get) => {
       // save fails, stay put rather than switching away over the top of it.
       const failed = get().saveJob();
       if (failed) return failed;
-      const migrated = migrateProject(entry.data);
-      persist(migrated);
-      set({ project: migrated, selectedCabinetId: null, view: 'design' });
+      replaceJob(migrateProject(entry.data), { view: 'design' });
       return null;
     },
 
@@ -1049,8 +1146,7 @@ export const useProject = create<ProjectState>((set, get) => {
       if (failed) return failed;
       const p = makeProjectFrom(name || 'New Project', currentStandards());
       p.client = client;
-      persist(p);
-      set({ project: p, selectedCabinetId: null, view: 'design' });
+      replaceJob(p, { view: 'design' });
       return null;
     },
 
@@ -1080,8 +1176,7 @@ export const useProject = create<ProjectState>((set, get) => {
         }
         const migrated = migrateProject(parsed);
         if (!migrated.id) migrated.id = uid();
-        persist(migrated);
-        set({ project: migrated, selectedCabinetId: null, view: 'design' });
+        replaceJob(migrated, { view: 'design' });
         scheduleLibrarySave();
         return null;
       } catch (e) {
