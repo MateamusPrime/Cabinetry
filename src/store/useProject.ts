@@ -96,6 +96,17 @@ export function migrateProject(input: Project): Project {
   const haveMat = new Set(p.materials?.map((m) => m.id) ?? []);
   p.materials = [...(p.materials ?? []), ...fresh.materials.filter((m) => !haveMat.has(m.id))];
 
+  /*
+   * Squaring block size used to mean the leg of a solid triangle (default 3").
+   * It now means the width of the rip the braces are cut from, and the corner
+   * hole arrived with that change. A job saved in between carries the old 3"
+   * default, which as a rip width is not what anyone chose, so it takes the
+   * new default instead. Anything else someone typed is kept.
+   */
+  if (input.defaults && input.defaults.cornerBlockGap === undefined && input.defaults.cornerBlockSize === 3) {
+    p.defaults.cornerBlockSize = fresh.defaults.cornerBlockSize;
+  }
+
   p.cabinets = (p.cabinets ?? []).map((c) => ({
     ...c,
     corner: c.corner ?? 'none',
@@ -103,6 +114,10 @@ export function migrateProject(input: Project): Project {
     // older project that has both loses the false front.
     drawers: (c.drawers ?? []).filter((d) => !(c.sink?.style === 'farmhouse' && d.falseFront)),
     hingeSide: c.hingeSide ?? 'right',
+    joinery:
+      c.joinery && c.joinery.cornerBlockGap === undefined && c.joinery.cornerBlockSize === 3
+        ? { ...c.joinery, cornerBlockSize: fresh.defaults.cornerBlockSize }
+        : c.joinery,
   }));
 
   /*
