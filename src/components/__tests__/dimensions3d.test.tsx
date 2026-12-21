@@ -219,11 +219,35 @@ describe('Dimensions3D clearances', () => {
     expect(line!.colour).toBe(GAP_LINE);
   });
 
-  it('leaves an adequate clearance in the ordinary colour', async () => {
+  it('marks a bare cabinet under 30" over a range in the warning colour', async () => {
+    // 24" is fine for a hood but not for a bare cabinet, and the clearance
+    // warnings say so; the line agrees with them now.
     cooktopWithGapOf(24);
+    const line = clearanceLine(await draw());
+    expect(line!.colour).toBe(GAP_LINE);
+  });
+
+  it('leaves an adequate clearance in the ordinary colour', async () => {
+    cooktopWithGapOf(30);
     const line = clearanceLine(await draw());
 
     expect(line).toBeTruthy();
+    expect(line!.colour).toBe(LINE);
+  });
+
+  it('reads a microwave hung 13" over the range as fine', async () => {
+    // Makers put the microwave's top, not its bottom, 30" over the range,
+    // so the 13" under a standard 17" unit is normal and not drawn red.
+    const st = useProject.getState();
+    st.newProject('Microwave test');
+    st.setActiveWall(project().room.walls[0].id);
+    st.addAppliance('range-30');
+    st.addAppliance('micro-otr');
+    const [range, micro] = project().appliances;
+    st.updateAppliance(micro.id, { pinned: true, along: range.along });
+    const line = clearanceLine(await draw());
+    expect(line).toBeTruthy();
+    expect(line!.spans[0] / S).toBeCloseTo(13, 4);
     expect(line!.colour).toBe(LINE);
   });
 

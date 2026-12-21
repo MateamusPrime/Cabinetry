@@ -157,7 +157,7 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
           className="sm"
           style={{ marginBottom: 8 }}
           onClick={() => set({ mountHeight: bridgeBottomForMicrowave() })}
-          title="Clearance over a 36in range plus the height of a typical over-range microwave"
+          title="30in over a 36in range, where an over-range microwave's top (this cabinet's underside) has to sit"
         >
           Hang for a microwave ({formatFrac(bridgeBottomForMicrowave())}")
         </button>

@@ -2275,9 +2275,12 @@ describe('bridge cabinets', () => {
   });
 
   it('works out where a bridge has to hang for a microwave', () => {
-    // 36" range + 20" clearance for a listed unit + 17" microwave.
-    expect(bridgeBottomForMicrowave(36)).toBe(73);
-    expect(bridgeBottomForMicrowave(36, 17, 24)).toBe(77);
+    // Microwave makers measure 30" from the cooking surface to the cabinet
+    // the unit hangs from, which is also the microwave's top: 66" over a
+    // 36" range, whatever the microwave's own height.
+    expect(bridgeBottomForMicrowave(36)).toBe(66);
+    expect(bridgeBottomForMicrowave()).toBe(66);
+    expect(bridgeBottomForMicrowave(36.5)).toBe(66.5);
   });
 
   it('the bridge preset is 30" wide and hung for a microwave', () => {
@@ -2285,19 +2288,20 @@ describe('bridge cabinets', () => {
     const preset = CABINET_PRESETS.find((x) => x.key === 'wall-microwave')!;
     const cab = preset.build(makeCabinet('wall', p), p.defaults);
     expect(cab.width).toBe(30);
-    expect(cab.mountHeight).toBe(73);
+    expect(cab.mountHeight).toBe(66);
+    // 18" tall, so it tops out with an 84" run.
+    expect(cab.mountHeight! + cab.height).toBe(84);
   });
 
   it('adding the bridge keeps its deliberate height rather than aligning it', () => {
     const p = makeProject();
-    p.cabinets = [makeCabinet('wall', p, { width: 24, height: 30, mountHeight: 54 })];
+    // A 90" run: aligning the 18" bridge to it would hang it at 72".
+    p.cabinets = [makeCabinet('wall', p, { width: 24, height: 36, mountHeight: 54 })];
     useProject.setState({ project: p, activeWallId: p.room.walls[0].id });
     useProject.getState().addCabinet('wall-microwave');
 
     const bridge = useProject.getState().project.cabinets.find((c) => c.width === 30)!;
-    // Aligning it to the existing 84" run would drop it and ruin the
-    // clearance the preset exists to provide.
-    expect(bridge.mountHeight).toBe(73);
+    expect(bridge.mountHeight).toBe(66);
   });
 
   it('says what the run has to reach when a bridge is too low over a range', () => {
@@ -2307,8 +2311,8 @@ describe('bridge cabinets', () => {
     // cabinet needs, let alone a microwave.
     p.cabinets = [makeCabinet('wall', p, { name: 'Bridge', width: 30, height: 18, x: 0, z: 0, mountHeight: 60 })];
     const warnings = layoutWarnings(p);
-    expect(warnings.some((w) => /underside needs to reach 73/.test(w))).toBe(true);
-    expect(warnings.some((w) => /top of the run at 91/.test(w))).toBe(true);
+    expect(warnings.some((w) => /underside needs to reach 66/.test(w))).toBe(true);
+    expect(warnings.some((w) => /top of the run at 84/.test(w))).toBe(true);
   });
 
   it('accepts a bare cabinet at the full 30" clearance', () => {
@@ -2383,6 +2387,95 @@ describe('stacking a cabinet over an appliance', () => {
   });
 });
 
+describe('a cabinet over an over-range microwave', () => {
+  /** A range with a microwave hung over it, both on the first wall. */
+  function microOverRange(microBottom: number) {
+    const p = makeProject();
+    const wall = p.room.walls[0];
+    const range = makeAppliance(APPLIANCE_PRESETS.find((a) => a.key === 'range-30')!, 0, 0);
+    range.wallId = wall.id;
+    range.along = 30;
+    const micro = makeAppliance(APPLIANCE_PRESETS.find((a) => a.key === 'micro-otr')!, 0, 0);
+    micro.wallId = wall.id;
+    micro.along = 30;
+    micro.mountHeight = microBottom;
+    p.appliances = [range, micro];
+    applyWallPlacements(p);
+    useProject.setState({ project: p, activeWallId: wall.id, selectedApplianceId: micro.id, selectedCabinetId: null });
+    return { range, micro };
+  }
+  const state = () => useProject.getState().project;
+  const over = (id: string) => state().cabinets.find((c) => c.overAppliance === id)!;
+  const microOf = (id: string) => state().appliances.find((a) => a.id === id)!;
+
+  it('adding a wall cabinet with the microwave selected puts it on top of the microwave', () => {
+    const { micro } = microOverRange(49);
+    useProject.getState().addCabinet('wall-2door');
+
+    const cab = over(micro.id);
+    expect(cab).toBeTruthy();
+    expect(cab.along).toBeCloseTo(30, 4);
+    expect(cab.width).toBe(30);
+    expect(cab.mountHeight).toBe(66);
+    // Fills to the standard 84" top rather than hanging at 54".
+    expect(cab.mountHeight! + cab.height).toBe(84);
+    expect(layoutWarnings(state())).toHaveLength(0);
+  });
+
+  it('re-hangs a microwave hung too high so the pair sits where makers call for', () => {
+    // The old preset hung the microwave's bottom at 66".
+    const { micro } = microOverRange(66);
+    useProject.getState().stackCabinetAbove(micro.id);
+
+    expect(microOf(micro.id).mountHeight).toBe(49);
+    expect(over(micro.id).mountHeight).toBe(66);
+  });
+
+  it('re-hangs a microwave hung too low the same way', () => {
+    const { micro } = microOverRange(40);
+    useProject.getState().stackCabinetAbove(micro.id);
+    expect(microOf(micro.id).mountHeight + microOf(micro.id).height).toBe(66);
+    expect(over(micro.id).mountHeight).toBe(66);
+    expect(layoutWarnings(state())).toHaveLength(0);
+  });
+
+  it('the cabinet follows the microwave when it is raised by hand', () => {
+    const { micro } = microOverRange(49);
+    useProject.getState().stackCabinetAbove(micro.id);
+    useProject.getState().updateAppliance(micro.id, { mountHeight: 52 });
+    expect(over(micro.id).mountHeight).toBe(69);
+  });
+
+  it('the microwave follows the cabinet it hangs from when that is moved by hand', () => {
+    const { micro } = microOverRange(49);
+    useProject.getState().stackCabinetAbove(micro.id);
+    useProject.getState().updateCabinet(over(micro.id).id, { mountHeight: 70 });
+    expect(over(micro.id).mountHeight).toBe(70);
+    expect(microOf(micro.id).mountHeight).toBe(53);
+  });
+
+  it('a cabinet set with a gap over a fridge keeps its own height', () => {
+    const p = makeProject();
+    const fridge = makeAppliance(APPLIANCE_PRESETS.find((a) => a.key === 'fridge-36')!, 0, 0);
+    fridge.wallId = p.room.walls[0].id;
+    fridge.along = 0;
+    p.appliances = [fridge];
+    applyWallPlacements(p);
+    useProject.setState({ project: p });
+    useProject.getState().stackCabinetAbove(fridge.id);
+    useProject.getState().updateCabinet(over(fridge.id).id, { mountHeight: 72 });
+    expect(microOf(fridge.id).mountHeight).toBe(0);
+    expect(over(fridge.id).mountHeight).toBe(72);
+  });
+
+  it('adding a wall cabinet with nothing selected still lands at the end of the run', () => {
+    const { micro } = microOverRange(49);
+    useProject.setState({ selectedApplianceId: null });
+    useProject.getState().addCabinet('wall-2door');
+    expect(state().cabinets.some((c) => c.overAppliance === micro.id)).toBe(false);
+  });
+});
+
 describe('appliance clearances', () => {
   function overRange(microBottom: number) {
     const p = makeProject();
@@ -2393,15 +2486,33 @@ describe('appliance clearances', () => {
     return p;
   }
 
-  it('accepts a listed microwave at the usual 20" over a range', () => {
-    // 36" range top, microwave at 56" — what manufacturers actually call for.
+  it('hangs a new over-range microwave with its top at 66"', () => {
+    const preset = APPLIANCE_PRESETS.find((a) => a.key === 'micro-otr')!;
+    expect(preset.mountHeight + preset.height).toBe(66);
+  });
+
+  it('accepts a microwave hung where makers call for it, about 13" over the range', () => {
+    // GE, Whirlpool, Samsung: cabinet (= microwave top) 30" over the cooking
+    // surface. A 17" unit then leaves 13" under it, which is normal. This is
+    // the case that used to show "30" to microwave" with the unit hung 17" high.
+    expect(layoutWarnings(overRange(49))).toHaveLength(0);
+  });
+
+  it('accepts a microwave hung higher than the minimum', () => {
+    // Matt's screenshot: 20" to the microwave, top at 73".
     expect(layoutWarnings(overRange(56))).toHaveLength(0);
   });
 
-  it('flags a microwave hung too close to the burners', () => {
-    // 36" range top, microwave at 50" leaves 14" — under any spec.
-    const warnings = layoutWarnings(overRange(50));
-    expect(warnings.some((w) => /Listed over-range units want about 20/.test(w))).toBe(true);
+  it('never holds a lone microwave to the bare-cabinet rule', () => {
+    const warnings = layoutWarnings(overRange(49));
+    expect(warnings.some((w) => /Allow 30/.test(w))).toBe(false);
+  });
+
+  it('flags a microwave whose top is under 30" from the burners', () => {
+    // Bottom at 45" puts its top at 62", 26" over a 36" range.
+    const warnings = layoutWarnings(overRange(45));
+    expect(warnings.some((w) => /top is only 26\.0" above/.test(w))).toBe(true);
+    expect(warnings.some((w) => /top\s+belongs at 66" \(bottom at 49"\)/.test(w))).toBe(true);
   });
 
   it('flags a bare cabinet straight over a range', () => {

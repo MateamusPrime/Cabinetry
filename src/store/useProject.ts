@@ -20,6 +20,7 @@ import type {
 } from '../domain/types';
 import {
   APPLIANCE_PRESETS,
+  bridgeBottomForMicrowave,
   CABINET_PRESETS,
   DEFAULT_WALL_TOP,
   fitDrawerHeights,
@@ -501,6 +502,21 @@ export const useProject = create<ProjectState>((set, get) => {
       commit((p) => {
         const base = makeCabinet(preset.type, p);
         const cab = preset.build(base, p.defaults);
+
+        // A wall cabinet added while an over-range microwave or hood is
+        // selected goes on top of it, not at the far end of the run.
+        const selectedApp = p.appliances.find((a) => a.id === get().selectedApplianceId);
+        if (
+          cab.type === 'wall' &&
+          selectedApp &&
+          HANGS_UNDER_CABINET.has(selectedApp.kind) &&
+          selectedApp.mountHeight >= 48 &&
+          !p.cabinets.some((c) => c.overAppliance === selectedApp.id && !c.excluded)
+        ) {
+          stackOver(p, selectedApp, cab);
+          newId = cab.id;
+          return;
+        }
         // A preset that hangs itself deliberately — the microwave bridge —
         // must not be re-aligned to the run afterwards.
         const presetSetHeight = cab.mountHeight !== base.mountHeight;
@@ -569,10 +585,26 @@ export const useProject = create<ProjectState>((set, get) => {
         if (!c) return;
         const widthChanged = patch.width !== undefined && patch.width !== c.width;
         const wallChanged = patch.wallId !== undefined && patch.wallId !== c.wallId;
+        const oldBottom = c.mountHeight ?? 54;
         // Height above the floor is the number that gets set on site — you
         // strike a level line and hang everything off it — so it stays put
         // when a cabinet is resized and the box grows upward from it.
         Object.assign(c, patch);
+
+        // An over-range microwave or hood hangs from the cabinet it sits
+        // under, so raising or lowering that cabinet by hand takes the unit
+        // with it. A floor unit (a fridge) stays where it stands, which is how
+        // you leave an air gap over it.
+        if (patch.mountHeight !== undefined && c.overAppliance) {
+          const app = p.appliances.find((a) => a.id === c.overAppliance);
+          if (
+            app &&
+            HANGS_UNDER_CABINET.has(app.kind) &&
+            Math.abs(app.mountHeight + app.height - oldBottom) < 1 / 32
+          ) {
+            app.mountHeight = Math.max(0, (c.mountHeight ?? 54) - app.height);
+          }
+        }
 
         // An apron owns the top of the face, which is exactly where a sink
         // base's false front sits. Switching to farmhouse drops it, or you
@@ -925,7 +957,18 @@ export const useProject = create<ProjectState>((set, get) => {
       commit((p) => {
         const a = p.appliances.find((x) => x.id === id);
         if (!a) return;
+        const oldTop = a.mountHeight + a.height;
         Object.assign(a, patch);
+        // A cabinet sitting on the unit keeps sitting on it when the unit is
+        // raised, lowered or made taller. One set with a gap above it by hand
+        // keeps its own height.
+        const newTop = a.mountHeight + a.height;
+        if (newTop !== oldTop) {
+          for (const c of p.cabinets) {
+            if (c.overAppliance !== a.id) continue;
+            if (Math.abs((c.mountHeight ?? 54) - oldTop) < 1 / 32) c.mountHeight = newTop;
+          }
+        }
         // Moving it along the wall has to re-derive x/z or the unit edits in
         // the panel but stays put in the drawing.
         applyWallPlacements(p);
@@ -1037,42 +1080,12 @@ export const useProject = create<ProjectState>((set, get) => {
       commit((p) => {
         const app = p.appliances.find((a) => a.id === applianceId);
         if (!app) return;
-
-        const bottom = app.mountHeight + app.height;
-        // Fill from the top of the appliance up to the line the wall run tops
-        // out on, so the fronts stay flush across the whole run. Never run
-        // past the ceiling, whatever the run says.
-        const run = p.cabinets.filter((c) => c.type === 'wall' && !c.excluded);
-        const runTop = run.length
-          ? Math.max(...run.map((c) => (c.mountHeight ?? 54) + c.height))
-          : DEFAULT_WALL_TOP;
-        const ceiling = p.room.ceilingHeight || 96;
-        const height = Math.max(6, Math.round((Math.min(runTop, ceiling) - bottom) * 16) / 16);
-
-        const cab = makeCabinet('wall', p, {
-          name: `Cabinet over ${app.name.split(' ')[0]}`,
-          width: app.width,
-          height,
-          depth: Math.max(12, Math.min(app.depth, 15)),
-          // Inherit the appliance's wall and position along it. Setting only
-          // x/z left it unassigned, and re-flow then packed it at the origin
-          // of the free-standing run — which looked like it had jumped walls.
-          wallId: app.wallId,
-          along: app.along,
-          x: app.x,
-          z: app.z,
-          rotation: app.rotation,
-          mountHeight: bottom,
-          doorCount: 2,
-          shelfCount: 0,
-          adjustableShelves: false,
-          // Rides on the appliance, so it follows wherever that ends up.
-          overAppliance: app.id,
-          notes: `Sits on the ${app.name}. Verify the appliance's required clearance above.`,
-        });
+        const cab = stackOver(
+          p,
+          app,
+          makeCabinet('wall', p, { doorCount: 2, shelfCount: 0, adjustableShelves: false }),
+        );
         newId = cab.id;
-        p.cabinets.push(cab);
-        applyWallPlacements(p);
       });
       if (newId) set({ selectedCabinetId: newId, selectedApplianceId: null, view: 'design' });
     },
@@ -1229,6 +1242,67 @@ onRemoteChange((ids) => {
  * it. Order comes from each member's current distance along the wall, which
  * keeps what you see on screen and what gets packed in step.
  */
+/**
+ * The range or cooktop an appliance hangs over, if any. Highest first, so a
+ * cooktop set in a counter wins over anything below it.
+ */
+function cookingUnder(p: Project, app: Appliance): Appliance | undefined {
+  return (p.appliances ?? [])
+    .filter((a) => a.id !== app.id && (a.kind === 'range' || a.kind === 'cooktop') && overlapsInPlan(a, app))
+    .sort((a, b) => b.mountHeight + b.height - (a.mountHeight + a.height))[0];
+}
+
+/**
+ * Put `cab` directly on top of an appliance: same wall and spot, bottom on the
+ * appliance's top, filling up to the line the wall run tops out on.
+ *
+ * An over-range microwave is hung where makers call for first, with its top
+ * 30" over the range (66" over a 36" one), because that top is the cabinet's
+ * underside. Both can still be moved by hand afterwards and move together.
+ */
+function stackOver(p: Project, app: Appliance, cab: Cabinet): Cabinet {
+  if (app.kind === 'microwave') {
+    const cook = cookingUnder(p, app);
+    // Only a unit hanging over the burners; a microwave drawer is left alone.
+    if (cook && app.mountHeight > cook.mountHeight + cook.height) {
+      app.mountHeight = Math.max(0, bridgeBottomForMicrowave(cook.mountHeight + cook.height) - app.height);
+    }
+  }
+
+  const bottom = app.mountHeight + app.height;
+  // Fill from the top of the appliance up to the line the wall run tops
+  // out on, so the fronts stay flush across the whole run. Never run past
+  // the ceiling, whatever the run says.
+  const run = p.cabinets.filter((c) => c.type === 'wall' && !c.excluded && c.id !== cab.id);
+  const runTop = run.length
+    ? Math.max(...run.map((c) => (c.mountHeight ?? 54) + c.height))
+    : DEFAULT_WALL_TOP;
+  const ceiling = p.room.ceilingHeight || 96;
+  const height = Math.max(6, Math.round((Math.min(runTop, ceiling) - bottom) * 16) / 16);
+
+  Object.assign(cab, {
+    name: `Cabinet over ${app.name.split(' ')[0]}`,
+    width: app.width,
+    height,
+    depth: Math.max(12, Math.min(app.depth, 15)),
+    // Inherit the appliance's wall and position along it. Setting only
+    // x/z left it unassigned, and re-flow then packed it at the origin
+    // of the free-standing run — which looked like it had jumped walls.
+    wallId: app.wallId,
+    along: app.along,
+    x: app.x,
+    z: app.z,
+    rotation: app.rotation,
+    mountHeight: bottom,
+    // Rides on the appliance, so it follows wherever that ends up.
+    overAppliance: app.id,
+    notes: `Sits on the ${app.name}. Verify the appliance's required clearance above.`,
+  });
+  p.cabinets.push(cab);
+  applyWallPlacements(p);
+  return cab;
+}
+
 function reflowRuns(p: Project) {
   interface Member {
     along: number;

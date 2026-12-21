@@ -3,6 +3,7 @@ import { useProject } from '../store/useProject';
 import { DimInput, Field, NumInput, Select, Toggle } from './Inputs';
 import { formatFrac } from '../domain/units';
 import { overlapsInPlan } from '../domain/geometry';
+import { bridgeBottomForMicrowave } from '../domain/defaults';
 
 /**
  * Appliances need the same treatment as cabinets: a real editor. Height above
@@ -16,6 +17,15 @@ export function ApplianceEditor({ appliance, project }: { appliance: Appliance; 
   const set = (patch: Partial<Appliance>) => update(appliance.id, patch);
 
   const top = appliance.mountHeight + appliance.height;
+
+  // An over-range microwave's top goes 30" over whatever it cooks above.
+  const cook = project.appliances
+    .filter((a) => a.id !== appliance.id && (a.kind === 'range' || a.kind === 'cooktop') && overlapsInPlan(a, appliance))
+    .sort((a, b) => b.mountHeight + b.height - (a.mountHeight + a.height))[0];
+  const overRangeBottom = Math.max(
+    0,
+    bridgeBottomForMicrowave(cook ? cook.mountHeight + cook.height : undefined) - appliance.height,
+  );
 
   // Anything sharing this appliance's column, so the stack reads at a glance.
   const column = [...project.cabinets]
@@ -95,9 +105,19 @@ export function ApplianceEditor({ appliance, project }: { appliance: Appliance; 
         <button className="sm" onClick={() => set({ mountHeight: 0 })} title="Sit it on the floor">
           On floor
         </button>
-        <button className="sm" onClick={() => set({ mountHeight: 66 })} title="Standard over-range clearance">
-          Over range (66")
-        </button>
+        {appliance.kind === 'microwave' ? (
+          <button
+            className="sm"
+            onClick={() => set({ mountHeight: overRangeBottom })}
+            title="Microwave makers want its top, the underside of the cabinet it hangs from, 30in over the cooking surface"
+          >
+            Over range (top at {formatFrac(overRangeBottom + appliance.height)}")
+          </button>
+        ) : (
+          <button className="sm" onClick={() => set({ mountHeight: 66 })} title="Standard over-range clearance">
+            Over range (66")
+          </button>
+        )}
       </div>
 
       <div className="section-title">Stack a Cabinet Above</div>

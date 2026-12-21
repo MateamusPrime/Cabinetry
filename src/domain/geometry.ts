@@ -27,9 +27,10 @@ import {
   bridgeBottomForMicrowave,
   COOKTOP_CLEARANCE_MINIMUM,
   COOKTOP_TO_BARE_CABINET,
+  COOKTOP_TO_MICROWAVE_CABINET,
   COOKTOP_TO_OVERHEAD_UNIT,
-  OTR_MICROWAVE_HEIGHT,
 } from './defaults';
+import { formatFrac } from './units';
 
 export type BoxRole =
   | 'box'
@@ -1339,14 +1340,30 @@ export function layoutWarnings(project: Pick<Project, 'cabinets' | 'appliances' 
   for (const cook of cooking) {
     const cookTop = cook.mountHeight + cook.height;
 
-    // A listed hood or over-range microwave mounts around 20" up; only flag
-    // it when it drops below what any manufacturer will accept.
     for (const above of overhead) {
       if (!overlapsInPlan(cook, above)) continue;
+      if (above.kind === 'microwave') {
+        // Microwave makers measure to the microwave's top, which is the
+        // underside of the cabinet it hangs from, not to its bottom. The 13"
+        // or so left under a standard unit is normal.
+        const toTop = above.mountHeight + above.height - cookTop;
+        if (toTop < COOKTOP_TO_MICROWAVE_CABINET - 0.25) {
+          const wantTop = cookTop + COOKTOP_TO_MICROWAVE_CABINET;
+          out.push(
+            `${above.name}'s top is only ${toTop.toFixed(1)}" above ${cook.name}. Over-range microwaves hang ` +
+              `from a cabinet at least ${COOKTOP_TO_MICROWAVE_CABINET}" over the cooking surface, so its top ` +
+              `belongs at ${formatFrac(wantTop)}" (bottom at ${formatFrac(wantTop - above.height)}"). ` +
+              `Check the model's manual.`,
+          );
+        }
+        continue;
+      }
+      // A listed hood mounts around 20" up; only flag it when it drops below
+      // what any manufacturer will accept.
       const gap = above.mountHeight - cookTop;
       if (gap < COOKTOP_CLEARANCE_MINIMUM) {
         out.push(
-          `${above.name} sits ${gap.toFixed(1)}" above ${cook.name}. Listed over-range units want about ` +
+          `${above.name} sits ${gap.toFixed(1)}" above ${cook.name}. Listed hoods want about ` +
             `${COOKTOP_TO_OVERHEAD_UNIT}" — check the model's manual.`,
         );
       }
@@ -1367,8 +1384,9 @@ export function layoutWarnings(project: Pick<Project, 'cabinets' | 'appliances' 
         out.push(
           cab.height <= 24
             ? `${cab.name} leaves ${room.toFixed(1)}" over ${cook.name} — not enough for a microwave. ` +
-              `Its underside needs to reach ${needed}" (${COOKTOP_TO_OVERHEAD_UNIT}" clearance plus a ` +
-              `${OTR_MICROWAVE_HEIGHT}" unit), which puts the top of the run at ${(needed + cab.height).toFixed(0)}".`
+              `Its underside needs to reach ${formatFrac(needed)}" (${COOKTOP_TO_MICROWAVE_CABINET}" over the ` +
+              `cooking surface, where an over-range microwave's top goes), which puts the top of the run at ` +
+              `${(needed + cab.height).toFixed(0)}".`
             : `${cab.name} is only ${room.toFixed(1)}" above ${cook.name}. ` +
               `Allow ${COOKTOP_TO_BARE_CABINET}" to a bare cabinet, or hang a hood or microwave beneath it.`,
         );
