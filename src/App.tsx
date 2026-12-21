@@ -27,6 +27,7 @@ import { RunStatusBar } from './components/RunStatusBar';
 import { AccountMenu } from './components/AccountMenu';
 import { useSync } from './sync/useSync';
 import { ThemeToggle } from './components/ThemeToggle';
+import { UndoRedo } from './components/UndoRedo';
 
 // Three.js is roughly three quarters of the bundle. Splitting it out keeps
 // the cut list and estimate views loading without the 3D engine.
@@ -75,6 +76,7 @@ export default function App() {
           <button className="sm" onClick={() => setJobsOpen(true)}>
             Jobs
           </button>
+          <UndoRedo />
         </div>
         <nav className="tabs" aria-label="Views">
           {TABS.map((t) => (
