@@ -127,6 +127,7 @@ function catalog() {
       'Standard base cabinets are 34 1/2" tall and 24" deep; widths usually step by 3" from 9" to 36".',
       'A 36" range or 24" dishwasher takes its own width in the base run.',
       'Put "gap" in uppers for a window or open wall, with its width.',
+      'Uppers skip past a tall pantry or an 84" fridge on their own. Over a shorter fridge, add a "gap" or a short wall cabinet (set its height) in uppers.',
     ],
   };
   return catalogCache;
