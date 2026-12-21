@@ -10,7 +10,7 @@
 #
 # Run on the Supabase server, with sudo:
 #
-#   sudo bash setup-cabinetry-auth.sh --from noreply@yourdomain.com
+#   sudo bash setup-cabinetry-auth.sh --from signin@yourdomain.com
 #
 # Options:
 #   --from ADDRESS       sender address for Cabinetry's sign-in emails (required)
@@ -38,7 +38,7 @@
 # Running it again replaces the Cabinetry service with fresh settings.
 set -euo pipefail
 
-SITE="https://cabinetry.mwfranzen55.workers.dev"
+SITE="https://cabinetry.tallystickstudios.com"
 SENDER_NAME="Cabinetry"
 FROM=""
 PORT=9998
@@ -124,7 +124,7 @@ if [ "$REMOVE" = 1 ]; then
   exit 0
 fi
 
-[ -n "$FROM" ] || die "give the sender address: sudo bash $0 --from noreply@yourdomain.com"
+[ -n "$FROM" ] || die "give the sender address: sudo bash $0 --from signin@yourdomain.com"
 printf '%s' "$FROM" | grep -qE '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' || die "'$FROM' is not an email address"
 printf '%s' "$PORT" | grep -qE '^[0-9]+$' || die "--port must be a number"
 case "$SITE" in https://*) ;; *) die "--site must start with https://" ;; esac
