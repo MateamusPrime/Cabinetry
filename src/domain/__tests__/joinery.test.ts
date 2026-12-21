@@ -81,11 +81,11 @@ describe('corner squaring blocks', () => {
     const { project, cab } = setup();
     project.defaults.cornerBlocks = true;
     project.defaults.cornerBlockSize = 4;
-    project.defaults.cornerBlockGap = 1;
+    project.defaults.cornerBlockGap = 2;
     const blocks = generateCabinetParts(cab, project).parts.filter((p) => p.category === 'cornerBlock');
     expect(blocks).toHaveLength(1);
     // Long edge = (gap + rip * sqrt2) * sqrt2 = 2 * rip + gap * sqrt2.
-    expect(blocks[0].length).toBeCloseTo(8 + Math.SQRT2, 1);
+    expect(blocks[0].length).toBeCloseTo(8 + 2 * Math.SQRT2, 1);
     expect(blocks[0]).toMatchObject({ width: 4, qty: 4, materialId: cab.boxMaterialId });
     expect(blocks[0].notes).toMatch(/screw hole/);
     expect(blocks[0].notes).toMatch(/stretchers/);
@@ -122,7 +122,7 @@ describe('corner squaring blocks', () => {
       const sideX = xs.find((x, i) => xs.indexOf(x) !== i)!;
       expect(b.face!.some((p) => p[0] === sideX && Math.abs(p[1] - top) < 1e-9)).toBe(false);
     }
-    expect(spec.cornerBlockGap).toBe(1);
+    expect(spec.cornerBlockGap).toBe(2);
   });
 });
 
@@ -182,7 +182,7 @@ describe('older saved jobs', () => {
     delete old.defaults.cornerBlockGap;
     const migrated = migrateProject(old);
     expect(migrated.defaults.cornerBlockSize).toBe(4);
-    expect(migrated.defaults.cornerBlockGap).toBe(1);
+    expect(migrated.defaults.cornerBlockGap).toBe(2);
     expect(migrated.cabinets[0].joinery?.cornerBlockSize).toBe(4);
     // A size someone actually typed survives.
     const typed = JSON.parse(JSON.stringify(project));

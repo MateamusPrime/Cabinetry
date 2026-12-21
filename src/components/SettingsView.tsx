@@ -383,7 +383,7 @@ export function SettingsView() {
                 <CornerBlocksDiagram
                   on={!!d.cornerBlocks}
                   rip={d.cornerBlockSize ?? 4}
-                  gap={d.cornerBlockGap ?? 1}
+                  gap={d.cornerBlockGap ?? 2}
                   stretcherWidth={d.stretcherWidth}
                   backStyle={d.backStyle}
                 />
@@ -402,7 +402,7 @@ export function SettingsView() {
                     </Field>
                     <Field label="Corner hole" hint="How far the block stops short of the corner, for an install screw.">
                       <DimInput
-                        value={d.cornerBlockGap ?? 1}
+                        value={d.cornerBlockGap ?? 2}
                         onChange={(n) => updateDefaults({ cornerBlockGap: Math.max(0, n) })}
                       />
                     </Field>
