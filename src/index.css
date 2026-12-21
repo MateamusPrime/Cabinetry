@@ -415,6 +415,9 @@ button.account-bubble:hover:not(:disabled) { background: var(--accent-2); }
   margin: 0 !important;
 }
 .account-pop .row { flex-wrap: wrap; }
+.sync-state { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; }
+.sync-actions { display: flex; gap: 8px; margin-top: 12px; }
+.sync-actions button { white-space: nowrap; }
 
 .body { flex: 1; display: flex; min-height: 0; }
 

@@ -36,4 +36,13 @@ describe('AccountMenu', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.queryByTestId('sync-section')).toBeNull();
   });
+
+  it('shows the last sync time to the minute, outside the status chip', () => {
+    useSync.setState({ status: 'idle', email: 'matt@example.com', lastSyncedAt: '2026-12-21T04:25:34.000Z' });
+    render(<AccountMenu defaultOpen />);
+    expect(screen.getByTestId('sync-status').textContent).toBe('Synced');
+    const last = screen.getByTestId('sync-last').textContent ?? '';
+    expect(last).toMatch(/^at \d{1,2}:25/);
+    expect(last).not.toMatch(/:34/);
+  });
 });
