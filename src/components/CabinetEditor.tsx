@@ -729,26 +729,31 @@ function JoinerySection({ cabinet, project }: { cabinet: Cabinet; project: Proje
               )}
             </div>
           )}
-          <Toggle
-            label="Corner squaring blocks"
-            checked={spec.cornerBlocks}
-            onChange={(b) => setJ({ cornerBlocks: b })}
-          />
-          {spec.cornerBlocks && (
-            <div className="row">
-              <Field label="Block rip width">
-                <DimInput value={spec.cornerBlockSize} onChange={(n) => setJ({ cornerBlockSize: Math.max(1, n) })} />
-              </Field>
-              <Field label="Corner hole" hint="Left open for an install screw">
-                <DimInput value={spec.cornerBlockGap} onChange={(n) => setJ({ cornerBlockGap: Math.max(0, n) })} />
-              </Field>
-            </div>
+          {/* Wall cabinets hang from their backs and take no squaring blocks. */}
+          {!isWall && (
+            <>
+              <Toggle
+                label="Corner squaring blocks"
+                checked={spec.cornerBlocks}
+                onChange={(b) => setJ({ cornerBlocks: b })}
+              />
+              {spec.cornerBlocks && (
+                <div className="row">
+                  <Field label="Block rip width">
+                    <DimInput value={spec.cornerBlockSize} onChange={(n) => setJ({ cornerBlockSize: Math.max(1, n) })} />
+                  </Field>
+                  <Field label="Corner hole" hint="Left open for an install screw">
+                    <DimInput value={spec.cornerBlockGap} onChange={(n) => setJ({ cornerBlockGap: Math.max(0, n) })} />
+                  </Field>
+                </div>
+              )}
+            </>
           )}
           <div className="field-hint">
             {diffs.length
               ? `Differs from the job in ${diffs.join(', ')}.`
               : 'Same as the job for now. Change any value above to set this cabinet apart.'}
-            {spec.cornerBlocks && (spec.backStyle === 'rabbeted' || spec.backStyle === 'dadoed')
+            {!isWall && spec.cornerBlocks && (spec.backStyle === 'rabbeted' || spec.backStyle === 'dadoed')
               ? ` ${CORNER_BLOCK_HINT}`
               : ''}
           </div>

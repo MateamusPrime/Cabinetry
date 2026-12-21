@@ -694,53 +694,62 @@ export function CornerBlocksDiagram({
   stretcherWidth: number;
   backStyle: Spec['backStyle'];
 }) {
-  // Looking at the front of the box: sides, the stretcher across the top and
-  // a brace under each end of it.
-  const k = 6;
-  const t = 9;
-  const leftX = 50;
-  const rightX = 210;
-  const top = 18;
-  const st = px(stretcherWidth, 3, 6, 18); // drawn as the stretcher's edge
-  const under = top + st;
-  const g = gap > 0 ? px(gap, k, 5, 30) : 0;
-  const reach = g + px(rip * Math.SQRT2, k, 10, 60);
+  // Seen from above, front at the bottom: the two sides, the front stretcher
+  // lying flat, the rear one standing on edge against the back, and a brace
+  // laid flat across each corner.
+  const k = 5;
+  const t = 6;
+  const leftX = 40;
+  const rightX = 220;
+  const back = 14;
+  const front = 112;
+  const st = px(stretcherWidth, k, 8, 26);
+  const g = gap > 0 ? px(gap, k, 5, 24) : 0;
+  const reach = g + px(rip * Math.SQRT2, k, 10, 40);
   const li = leftX + t;
   const ri = rightX - t;
-  const brace = (x: number, dir: number) =>
-    `M${x + dir * g},${under} L${x + dir * reach},${under} L${x},${under + reach} L${x},${under + g} Z`;
+  const frontEdge = front - st; // back edge of the front stretcher
+  const rearEdge = back + t; // front face of the rear stretcher
+  // A brace across the corner at (x, y), running in along x by dx and along
+  // y by dy, stopping g short of the corner.
+  const brace = (x: number, y: number, dx: number, dy: number) =>
+    `M${x + dx * g},${y} L${x + dx * reach},${y} L${x},${y + dy * reach} L${x},${y + dy * g} Z`;
   const squared = backStyle === 'rabbeted' || backStyle === 'dadoed';
+  const cls = on ? 'dg-hi' : 'dg-dashed';
   return (
     <Diagram
       id="cornerBlocks"
+      height={128}
       title={
         on
-          ? `Squaring blocks from a ${fr(rip)} rip under each end of the stretchers, ${fr(gap)} corner hole`
+          ? `Squaring blocks from a ${fr(rip)} rip across each top corner, ${fr(gap)} corner hole`
           : 'No corner squaring blocks'
       }
       caption={
         on
-          ? `Looking at the front. Each block is a ${fr(rip)} rip with both ends cut at 45°, screwed under the end of a stretcher and to the side, front and rear: four a cabinet. It stops ${fr(gap)} short of the corner, leaving a hole for an install screw.`
+          ? `Seen from above, front at the bottom. Each block is a ${fr(rip)} rip with both ends cut at 45°, laid flat across a top corner against the stretcher and the side: four a base cabinet. It stops ${fr(gap)} short of the corner, leaving a hole for an install screw. Wall cabinets get none.`
           : `Off. ${squared ? 'The back is let into the sides, which squares the box without blocks.' : 'Worth turning on for a butt-jointed box with an applied back or none.'}`
       }
     >
-      <rect className="dg-box" x={leftX} y={top} width={t} height={96} />
-      <rect className="dg-box" x={rightX - t} y={top} width={t} height={96} />
-      <rect className="dg-box" x={li} y={top} width={ri - li} height={st} />
-      <Note x={(li + ri) / 2} y={top - 4} anchor="middle">{`stretcher ${fr(stretcherWidth)}`}</Note>
-      <path className={on ? 'dg-hi' : 'dg-dashed'} d={brace(li, 1)} />
-      <path className={on ? 'dg-hi' : 'dg-dashed'} d={brace(ri, -1)} />
-      <Note x={leftX - 4} y={100} anchor="end">side</Note>
-      {on && (
+      <rect className="dg-box" x={leftX} y={back} width={t} height={front - back} />
+      <rect className="dg-box" x={rightX - t} y={back} width={t} height={front - back} />
+      <rect className="dg-box" x={li} y={frontEdge} width={ri - li} height={st} />
+      <rect className="dg-box" x={li} y={back} width={ri - li} height={t} />
+      <Note x={(li + ri) / 2} y={front + 10} anchor="middle">{`front stretcher ${fr(stretcherWidth)}, flat`}</Note>
+      <Note x={(li + ri) / 2} y={back - 3} anchor="middle">rear stretcher, on edge</Note>
+      <Note x={leftX - 4} y={(back + front) / 2} anchor="end">side</Note>
+      <path className={cls} d={brace(li, frontEdge, 1, -1)} />
+      <path className={cls} d={brace(ri, frontEdge, -1, -1)} />
+      <path className={cls} d={brace(li, rearEdge, 1, 1)} />
+      <path className={cls} d={brace(ri, rearEdge, -1, 1)} />
+      {on && g > 0 && (
         <>
-          {g > 0 && (
-            <>
-              <line className="dg-leader" x1={li + g / 2 + 1} y1={under + g / 2 + 1} x2={li + reach + 4} y2={under + 14} />
-              <text className="dg-callout" x={li + reach + 6} y={under + 17}>{`screw hole ${fr(gap)}`}</text>
-            </>
-          )}
-          <Note x={(li + ri) / 2} y={under + 58} anchor="middle">{`${fr(rip)} rip, ends at 45°`}</Note>
+          <line className="dg-leader" x1={ri - g / 2 - 1} y1={frontEdge - g / 2 - 1} x2={ri - reach - 6} y2={frontEdge - reach + 2} />
+          <text className="dg-callout" x={ri - reach - 8} y={frontEdge - reach} textAnchor="end">{`screw hole ${fr(gap)}`}</text>
         </>
+      )}
+      {on && (
+        <Note x={(li + ri) / 2} y={(back + front) / 2 + 3} anchor="middle">{`${fr(rip)} rip, ends at 45°`}</Note>
       )}
     </Diagram>
   );
