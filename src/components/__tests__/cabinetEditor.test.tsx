@@ -346,6 +346,12 @@ describe('face frame door overlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '3/4"' }));
     expect(cabinet().overlay).toBe(3 / 4);
     reopen();
+    fireEvent.click(screen.getByRole('button', { name: '1"' }));
+    expect(cabinet().overlay).toBe(1);
+    reopen();
+    fireEvent.click(screen.getByRole('button', { name: '1 3/8"' }));
+    expect(cabinet().overlay).toBe(1.375);
+    reopen();
     fireEvent.click(screen.getByRole('button', { name: "Use the job's overlay" }));
     expect(cabinet().overlay).toBeUndefined();
   });

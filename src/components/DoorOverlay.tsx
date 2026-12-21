@@ -48,7 +48,9 @@ export const OVERLAY_PRESETS: { value: number; label: string }[] = [
   { value: 1 / 2, label: '1/2"' },
   { value: 5 / 8, label: '5/8"' },
   { value: 3 / 4, label: '3/4"' },
+  { value: 1, label: '1"' },
   { value: 1 + 1 / 4, label: '1 1/4" (full)' },
+  { value: 1 + 3 / 8, label: '1 3/8"' },
 ];
 
 /**
@@ -73,7 +75,7 @@ export function OverlayField({
         <span>Door overlay</span>
         <DimInput value={value} onChange={(n) => onChange(Math.max(0, n))} />
       </label>
-      <div className="segmented" role="group" aria-label="Common overlays">
+      <div className="segmented" role="group" aria-label="Common overlays" style={{ flexWrap: 'wrap' }}>
         {OVERLAY_PRESETS.map((p) => (
           <button
             key={p.label}
