@@ -118,26 +118,28 @@ export function SyncSection() {
   }
 
   return (
-    <div className="card" style={{ background: 'var(--bg-3)', marginBottom: 16 }} data-testid="sync-section">
-      <div className="between">
-        <div>
-          <div className="section-title" style={{ marginBottom: 2 }}>Cloud Sync</div>
-          <div className="field-hint" style={{ marginTop: 0 }}>
-            Signed in as <strong>{email}</strong>. The open job and your library sync automatically.
-          </div>
-        </div>
-        <div className="row" style={{ alignItems: 'center' }}>
-          <span className="chip" data-testid="sync-status">
-            {STATUS_TEXT[status] ?? status}
-            {status === 'idle' && lastSyncedAt ? ` ${new Date(lastSyncedAt).toLocaleTimeString()}` : ''}
+    <div className="card sync-signed-in" style={{ background: 'var(--bg-3)', marginBottom: 16 }} data-testid="sync-section">
+      <div className="section-title" style={{ marginBottom: 2 }}>Cloud Sync</div>
+      <div className="field-hint" style={{ marginTop: 0 }}>
+        Signed in as <strong>{email}</strong>. The open job and your library sync automatically.
+      </div>
+      <div className="sync-state">
+        <span className="chip" data-testid="sync-status">
+          {STATUS_TEXT[status] ?? status}
+        </span>
+        {status === 'idle' && lastSyncedAt && (
+          <span className="dim-text" data-testid="sync-last">
+            at {new Date(lastSyncedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
           </span>
-          <button className="sm" disabled={status === 'syncing'} onClick={() => void syncNow()}>
-            Sync now
-          </button>
-          <button className="sm ghost" onClick={() => void signOut()}>
-            Sign out
-          </button>
-        </div>
+        )}
+      </div>
+      <div className="sync-actions">
+        <button className="sm" disabled={status === 'syncing'} onClick={() => void syncNow()}>
+          Sync now
+        </button>
+        <button className="sm ghost" onClick={() => void signOut()}>
+          Sign out
+        </button>
       </div>
       {message && <div className={`alert ${status === 'offline' ? 'info' : 'bad'}`} style={{ marginTop: 8 }}>{message}</div>}
     </div>
