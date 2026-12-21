@@ -1,6 +1,7 @@
 import type { Cabinet, Material, PanelStyle, Project } from '../domain/types';
 import { useProject } from '../store/useProject';
 import { DimInput, Field, NumInput, Select, Toggle } from './Inputs';
+import { doorMountOptions, OverlayField } from './DoorOverlay';
 import { CabinetElevation } from './Elevation';
 import {
   boxWidth,
@@ -188,16 +189,30 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
         </Field>
         <Field label="Door mount">
           <Select
-            value={cabinet.doorMount ?? project.defaults.doorMount}
+            value={spec.doorMount}
             onChange={(v) => set({ doorMount: v })}
-            options={[
-              { value: 'fullOverlay', label: 'Full Overlay' },
-              { value: 'halfOverlay', label: 'Half Overlay' },
-              { value: 'inset', label: 'Inset' },
-            ]}
+            options={doorMountOptions(spec.construction, spec.overlay, spec.doorMount)}
           />
         </Field>
       </div>
+      {spec.construction === 'faceFrame' && spec.doorMount !== 'inset' && (
+        <OverlayField
+          value={spec.overlay}
+          onChange={(n) => set({ overlay: n })}
+          hint={
+            cabinet.overlay === undefined
+              ? `The job's overlay. Change it here for this cabinet only.`
+              : `This cabinet only. The job uses ${formatFrac(project.defaults.overlay)}".`
+          }
+          action={
+            cabinet.overlay !== undefined ? (
+              <button type="button" className="sm ghost" onClick={() => set({ overlay: undefined })}>
+                Use the job's overlay
+              </button>
+            ) : undefined
+          }
+        />
+      )}
 
       {spec.construction === 'faceFrame' && (
         <>

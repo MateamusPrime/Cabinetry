@@ -120,7 +120,11 @@ export interface ConstructionSpec {
   revealEdge: number;
   /** Gap between a pair of doors, or between stacked drawer fronts. */
   revealBetween: number;
-  /** Face-frame overlay: how far the door laps onto the frame per side. */
+  /**
+   * Face-frame overlay: how far the door laps onto the frame per side, as a
+   * measurement (1/2" is the common one). "Half overlay" on a face frame laps
+   * half of this.
+   */
   overlay: number;
 
   /** Face frame stock. */
@@ -389,6 +393,8 @@ export interface Cabinet {
   /** Overrides the project default when set. */
   construction?: Construction;
   doorMount?: DoorMount;
+  /** Overrides the job's face frame door overlay (lap per side) for this cabinet. */
+  overlay?: number;
   /** Overrides the project's face frame overhang for this cabinet. */
   frameOverhang?: number;
   /**

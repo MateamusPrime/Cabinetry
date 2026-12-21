@@ -348,3 +348,19 @@ describe('Settings > Shop Standards', () => {
     expect(screen.getByText('Save this job’s settings as my standards')).toBeTruthy();
   });
 });
+
+describe('Settings > Construction door overlay', () => {
+  it('offers the face frame overlay as an amount, with common picks', () => {
+    openSettings('Construction');
+    useProject.getState().updateDefaults({ construction: 'faceFrame', doorMount: 'fullOverlay' });
+    cleanup();
+    view = render(<SettingsView />);
+    fireEvent.click(screen.getByRole('button', { name: 'Construction' }));
+    fireEvent.click(screen.getByRole('button', { name: '3/8"' }));
+    expect(project().defaults.overlay).toBe(3 / 8);
+    expect(screen.getByText('3/8" overlay')).toBeTruthy();
+    setDim('Door overlay', '5/8');
+    expect(project().defaults.overlay).toBe(5 / 8);
+    expect(screen.getByText(/5\/8" overlay: the door laps 5\/8" onto the frame/)).toBeTruthy();
+  });
+});
