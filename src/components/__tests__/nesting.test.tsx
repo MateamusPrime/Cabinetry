@@ -152,6 +152,101 @@ describe('NestingView', () => {
     }
   });
 
+  /** Render with the sheet card measured at `width` CSS pixels. */
+  function renderAt(width: number) {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
+      width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON() {},
+    } as DOMRect);
+    return render(<NestingView />);
+  }
+
+  /** Screen pixels per drawing unit: the svg fills its card's width. */
+  function pxPerUnit(svg: SVGElement, width: number): number {
+    const [, , vw] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+    return width / vw;
+  }
+
+  it('sizes every label in screen pixels, the same on a wide screen as a narrow one', () => {
+    for (const width of [480, 900, 1600]) {
+      projectWith('base-2door', 'wall-2door', 'base-3drawer');
+      const { container, unmount } = renderAt(width);
+      for (const svg of container.querySelectorAll<SVGElement>('.sheet-svg')) {
+        const k = pxPerUnit(svg, width);
+        for (const t of svg.querySelectorAll('.sheet-part text, .sheet-part tspan')) {
+          const fs = t.getAttribute('font-size');
+          if (!fs) continue;
+          const px = Number(fs) * k;
+          expect(px).toBeGreaterThanOrEqual(9 - 1e-6);
+          expect(px).toBeLessThanOrEqual(12 + 1e-6);
+        }
+      }
+      unmount();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('labels every part with its name and size, or a number listed under the sheet', () => {
+    for (const width of [420, 1270]) {
+      projectWith('base-2door', 'wall-2door', 'base-3drawer', 'base-4drawer');
+      const { container, unmount } = renderAt(width);
+      for (const card of container.querySelectorAll('.sheet-card')) {
+        const parts = [...card.querySelectorAll('.sheet-part')];
+        const numbers: string[] = [];
+        for (const g of parts) {
+          const texts = [...g.querySelectorAll(':scope > text, :scope > g > text')];
+          expect(texts.length).toBeGreaterThan(0);
+          const shown = texts.map((t) => t.textContent ?? '').join(' ');
+          const title = g.querySelector('title')!.textContent!;
+          const [, name] = title.split(' · ');
+          if (/^\d+$/.test(shown)) numbers.push(shown);
+          else {
+            expect(shown).toContain(name);
+            expect(shown).toMatch(/×/);
+          }
+        }
+        const legend = [...card.querySelectorAll('.sheet-legend li b')].map((b) => b.textContent);
+        expect(legend).toEqual(numbers);
+        expect(numbers).toEqual(numbers.map((_, i) => String(i + 1)));
+      }
+      unmount();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('numbers the small parts on a narrow screen rather than leaving them blank', () => {
+    projectWith('base-2door', 'wall-2door', 'base-3drawer', 'base-4drawer');
+    const { container } = renderAt(320);
+    expect(container.querySelectorAll('.sheet-legend li').length).toBeGreaterThan(0);
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the sheet size and yield in the card header, not drawn over the sheet', () => {
+    projectWith('base-2door', 'wall-2door');
+    const { container } = render(<NestingView />);
+    for (const card of container.querySelectorAll('.sheet-card')) {
+      expect(card.querySelector('.field-hint')!.textContent).toMatch(/^\d+" × \d+" · \d+ parts · \d+% used/);
+      const drawn = card.querySelector('svg')!.textContent ?? '';
+      expect(drawn).not.toMatch(/kerf|% used/);
+      // Grain direction is still marked on every sheet.
+      expect(card.querySelector('.sheet-grain')?.textContent).toContain('Grain');
+    }
+  });
+
+  it('keys each cabinet on the sheet to its colour', () => {
+    projectWith('base-2door', 'wall-2door');
+    const { container } = render(<NestingView />);
+    for (const card of container.querySelectorAll('.sheet-card')) {
+      const keyed = new Map(
+        [...card.querySelectorAll<HTMLElement>('.sheet-key-cab')].map((k) => [k.textContent, k.querySelector('i')!.style.background]),
+      );
+      for (const g of card.querySelectorAll('.sheet-part')) {
+        const cab = g.querySelector('title')!.textContent!.split(' · ')[0];
+        expect(keyed.has(cab)).toBe(true);
+      }
+      expect(keyed.size).toBeGreaterThan(0);
+    }
+  });
+
   it('calls out parts too big for the sheet instead of dropping them', () => {
     const st = useProject.getState();
     projectWith('base-2door');

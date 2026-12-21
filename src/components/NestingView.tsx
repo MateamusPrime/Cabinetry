@@ -1,11 +1,13 @@
-import { useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useProject } from '../store/useProject';
 import { generateProjectParts } from '../domain/partsGenerator';
-import { buildTakeoff, type NestedSheet } from '../domain/nesting';
+import { buildTakeoff, type NestedSheet, type Placement } from '../domain/nesting';
 import { isSheet } from '../domain/materials';
 import { formatFrac, money } from '../domain/units';
 import { sheetDxfName, sheetToDxf, fileSlug } from '../domain/dxf';
 import { makeZip } from '../domain/zip';
+import { chooseLayout, dimSize, WORD_GAP_EM } from './sheetLabels';
 
 function download(filename: string, content: BlobPart, type: string) {
   const blob = new Blob([content], { type });
@@ -23,87 +25,250 @@ const PALETTE = [
   '#e0b45c', '#7f9ed4', '#8ec9a8', '#d4a0d4', '#c98b7a',
 ];
 
-function colorFor(name: string): string {
-  let h = 0;
-  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return PALETTE[h % PALETTE.length];
+/**
+ * One colour per cabinet, handed out in job order, so two cabinets only
+ * share a colour once the job has more cabinets than the palette has fills.
+ */
+function cabinetColors(order: string[], sheets: NestedSheet[]): Map<string, string> {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  const onSheets = new Set(sheets.flatMap((s) => s.placements.map((p) => p.cabinetName)));
+  for (const n of [...order, ...onSheets]) {
+    if (onSheets.has(n) && !seen.has(n)) {
+      seen.add(n);
+      names.push(n);
+    }
+  }
+  return new Map(names.map((n, i) => [n, PALETTE[i % PALETTE.length]]));
 }
 
-function SheetDiagram({ sheet, kerf }: { sheet: NestedSheet; kerf: number }) {
-  // Sheet x runs along the length (grain), y across the width.
+/** Width the diagram would get on a printed page, in CSS pixels. */
+const PRINT_WIDTH_PX = 680;
+/** Until the card has been measured (and in tests), assume this width. */
+const DEFAULT_WIDTH_PX = 900;
+
+/**
+ * Width of the element in CSS pixels, kept current as the window resizes,
+ * and narrowed to a page's width while the browser lays out a print.
+ */
+function useDrawingWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(DEFAULT_WIDTH_PX);
+  const [printing, setPrinting] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setWidth(Math.round(w));
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true));
+    const after = () => setPrinting(false);
+    window.addEventListener('beforeprint', before);
+    window.addEventListener('afterprint', after);
+    return () => {
+      window.removeEventListener('beforeprint', before);
+      window.removeEventListener('afterprint', after);
+    };
+  }, []);
+
+  return { ref, width: printing ? Math.min(width, PRINT_WIDTH_PX) : width };
+}
+
+/** Margins around the sheet for its dimensions and the grain arrow, in px. */
+const MARGIN = { top: 26, right: 6, bottom: 28, left: 30 };
+
+/** Length × width as the part is cut, with ↻ when it is turned on the sheet. */
+function partSize(p: Placement): string {
+  const len = p.rotated ? p.h : p.w;
+  const wid = p.rotated ? p.w : p.h;
+  return `${formatFrac(len)} × ${formatFrac(wid)}${p.rotated ? ' ↻' : ''}`;
+}
+
+interface Numbered {
+  n: number;
+  p: Placement;
+}
+
+function SheetDiagram({ sheet, colors }: { sheet: NestedSheet; colors: Map<string, string> }) {
+  const { ref, width } = useDrawingWidth();
+
+  // Sheet x runs along the length (grain), y across the width. The drawing
+  // stays in inches; anything meant to be read (text, strokes, margins) is
+  // set in screen pixels and converted, so it reads the same at any width.
   const W = sheet.sheetLength;
   const H = sheet.sheetWidth;
-  const pad = 2;
+  const s = Math.max(1, (width - MARGIN.left - MARGIN.right) / W); // px per inch
+  const u = (px: number) => px / s;
+
+  const vx = -u(MARGIN.left);
+  const vy = -u(MARGIN.top);
+  const vw = W + u(MARGIN.left + MARGIN.right);
+  const vh = H + u(MARGIN.top + MARGIN.bottom);
+
+  const labelled = sheet.placements.map((p) => {
+    const size = partSize(p);
+    return { p, size, layout: chooseLayout(p.name, size, p.w * s, p.h * s) };
+  });
+  const numbered: Numbered[] = [];
+  for (const l of labelled) if (l.layout.kind === 'number') numbered.push({ n: numbered.length + 1, p: l.p });
+  const numberOf = new Map(numbered.map((x) => [x.p.partId, x.n]));
+
+  const cabinetsHere = [...new Set(sheet.placements.map((p) => p.cabinetName))].sort(
+    (a, b) => [...colors.keys()].indexOf(a) - [...colors.keys()].indexOf(b),
+  );
+
+  const line = { vectorEffect: 'non-scaling-stroke' as const };
+  const tick = u(5);
+  const dimY = -u(13);
+  const dimX = -u(16);
+  const grainY = H + u(16);
 
   return (
-    <svg className="sheet-svg" viewBox={`${-pad} ${-pad} ${W + pad * 2} ${H + pad * 2}`} preserveAspectRatio="xMidYMid meet">
-      <rect style={{ fill: 'var(--draw-sheet)', stroke: 'var(--draw-sheet-line)' }} x={0} y={0} width={W} height={H} strokeWidth={0.6} />
-      <rect style={{ stroke: 'var(--draw-sheet-line)' }}
-        x={sheet.trim}
-        y={sheet.trim}
-        width={sheet.usableLength}
-        height={sheet.usableWidth}
-        fill="none"
-        strokeWidth={0.4}
-        strokeDasharray="2 2"
-      />
+    <div ref={ref} className="sheet-drawing">
+      <svg
+        className="sheet-svg"
+        viewBox={`${vx} ${vy} ${vw} ${vh}`}
+        preserveAspectRatio="xMidYMid meet"
+        role="img"
+        aria-label={`Sheet ${sheet.index + 1}, ${W}" by ${H}", ${sheet.placements.length} parts`}
+      >
+        <rect
+          className="sheet-board"
+          x={0}
+          y={0}
+          width={W}
+          height={H}
+          strokeWidth={1}
+          style={line}
+        />
+        {sheet.trim > 0 && (
+          <rect
+            className="sheet-trim"
+            x={sheet.trim}
+            y={sheet.trim}
+            width={sheet.usableLength}
+            height={sheet.usableWidth}
+            fill="none"
+            strokeWidth={1}
+            strokeDasharray="3 3"
+            style={line}
+          />
+        )}
 
-      {sheet.placements.map((p) => {
-        const x = sheet.trim + p.x;
-        const y = sheet.trim + p.y;
-        const fill = colorFor(p.cabinetName);
-        const small = p.w < 14 || p.h < 7;
-        return (
-          <g key={p.partId}>
-            <rect style={{ stroke: 'var(--draw-part-line)' }} x={x} y={y} width={p.w} height={p.h} fill={fill} fillOpacity={0.82} strokeWidth={0.5} />
-            {!small && (
-              <>
-                <text
-                  x={x + p.w / 2}
-                  y={y + p.h / 2 - 1}
-                  textAnchor="middle"
-                  fontSize={2.6}
-                  fill="#10130f"
-                  fontFamily="ui-monospace, monospace"
-                  fontWeight={600}
-                >
-                  {p.name}
+        {labelled.map(({ p, size, layout }) => {
+          const x = sheet.trim + p.x;
+          const y = sheet.trim + p.y;
+          const cx = x + p.w / 2;
+          const cy = y + p.h / 2;
+          const rotate = layout.vertical ? `rotate(-90 ${cx} ${cy})` : undefined;
+          const nameSize = u(layout.size);
+          const dSize = u(dimSize(layout.size));
+          const stackTop = cy - (nameSize + u(2) + dSize) / 2;
+          return (
+            <g key={p.partId} className="sheet-part">
+              <title>
+                {p.cabinetName} · {p.name} · {size.replace(' ↻', '')}
+                {p.rotated ? ' (turned across the sheet)' : ''}
+              </title>
+              <rect x={x} y={y} width={p.w} height={p.h} fill={colors.get(p.cabinetName) ?? PALETTE[0]} strokeWidth={1} style={line} />
+              {layout.kind === 'stack' && (
+                <g transform={rotate}>
+                  <text className="part-name" x={cx} y={stackTop + nameSize / 2} fontSize={nameSize} textAnchor="middle" dominantBaseline="central">
+                    {p.name}
+                  </text>
+                  <text className="part-size" x={cx} y={stackTop + nameSize + u(2) + dSize / 2} fontSize={dSize} textAnchor="middle" dominantBaseline="central">
+                    {size}
+                  </text>
+                </g>
+              )}
+              {layout.kind === 'line' && (
+                <text x={cx} y={cy} fontSize={nameSize} textAnchor="middle" dominantBaseline="central" transform={rotate}>
+                  <tspan className="part-name">{p.name}</tspan>
+                  <tspan className="part-size" fontSize={dSize} dx={nameSize * WORD_GAP_EM}>
+                    {size}
+                  </tspan>
                 </text>
-                <text
-                  x={x + p.w / 2}
-                  y={y + p.h / 2 + 2.6}
-                  textAnchor="middle"
-                  fontSize={2.4}
-                  fill="rgba(0,0,0,0.65)"
-                  fontFamily="ui-monospace, monospace"
-                >
-                  {formatFrac(p.rotated ? p.h : p.w)} × {formatFrac(p.rotated ? p.w : p.h)}
-                  {p.rotated ? ' ↻' : ''}
+              )}
+              {layout.kind === 'number' && (
+                <text className="part-name" x={cx} y={cy} fontSize={nameSize} textAnchor="middle" dominantBaseline="central">
+                  {numberOf.get(p.partId)}
                 </text>
-              </>
-            )}
-          </g>
-        );
-      })}
+              )}
+            </g>
+          );
+        })}
 
-      {/* Grain direction marker */}
-      <g style={{ fill: 'var(--draw-ink-2)', stroke: 'var(--draw-ink-2)' }} strokeWidth={0.3}>
-        <line x1={1.5} y1={H - 4} x2={1.5} y2={H - 1.5} />
-        <text x={2.6} y={H - 1.8} fontSize={2.4} fontFamily="ui-monospace, monospace" stroke="none">
-          grain →
-        </text>
-      </g>
-      <text style={{ fill: 'var(--draw-ink-2)' }} x={W - 1} y={-0.6} textAnchor="end" fontSize={2.6} fontFamily="ui-monospace, monospace">
-        {sheet.sheetLength}" × {sheet.sheetWidth}" · kerf {formatFrac(kerf, 32)}" · {(sheet.yield * 100).toFixed(0)}% used
-      </text>
-    </svg>
+        {/* Overall sheet size, as dimension lines along the top and left. */}
+        <g className="sheet-dim">
+          <line x1={0} y1={dimY} x2={W} y2={dimY} style={line} />
+          <line x1={0} y1={dimY - tick / 2} x2={0} y2={dimY + tick / 2} style={line} />
+          <line x1={W} y1={dimY - tick / 2} x2={W} y2={dimY + tick / 2} style={line} />
+          <text x={W / 2} y={dimY} fontSize={u(11)} textAnchor="middle" dominantBaseline="central" strokeWidth={u(6)}>
+            {formatFrac(W)}"
+          </text>
+          <line x1={dimX} y1={0} x2={dimX} y2={H} style={line} />
+          <line x1={dimX - tick / 2} y1={0} x2={dimX + tick / 2} y2={0} style={line} />
+          <line x1={dimX - tick / 2} y1={H} x2={dimX + tick / 2} y2={H} style={line} />
+          <text
+            x={dimX}
+            y={H / 2}
+            fontSize={u(11)}
+            textAnchor="middle"
+            dominantBaseline="central"
+            strokeWidth={u(6)}
+            transform={`rotate(-90 ${dimX} ${H / 2})`}
+          >
+            {formatFrac(H)}"
+          </text>
+        </g>
+
+        {/* Grain runs along the sheet's length. */}
+        <g className="sheet-grain">
+          <text x={0} y={grainY} fontSize={u(11)} dominantBaseline="central">
+            Grain
+          </text>
+          <line x1={u(38)} y1={grainY} x2={u(84)} y2={grainY} style={line} />
+          <path d={`M ${u(84)} ${grainY} l ${-u(6)} ${-u(3.5)} l 0 ${u(7)} z`} />
+        </g>
+      </svg>
+
+      <div className="sheet-key">
+        {cabinetsHere.map((c) => (
+          <span key={c} className="sheet-key-cab">
+            <i style={{ background: colors.get(c) }} />
+            {c}
+          </span>
+        ))}
+        {labelled.some((l) => l.p.rotated) && <span className="sheet-key-note">↻ turned across the sheet</span>}
+      </div>
+
+      {numbered.length > 0 && (
+        <ol className="sheet-legend">
+          {numbered.map(({ n, p }) => (
+            <li key={p.partId}>
+              <b>{n}</b> {p.name} <span>{p.cabinetName}</span> <span className="mono">{partSize(p)}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }
 
 export function NestingView() {
   const project = useProject((s) => s.project);
 
-  const { takeoff, sheetCosts } = useMemo(() => {
+  const { takeoff, sheetCosts, colors } = useMemo(() => {
     const { parts } = generateProjectParts(project);
     const cabById = new Map(project.cabinets.map((c) => [c.id, c]));
     const t = buildTakeoff(
@@ -125,7 +290,11 @@ export function NestingView() {
       const mat = project.materials.find((m) => m.id === r.materialId);
       if (isSheet(mat)) costs.set(r.materialId, mat.costPerSheet);
     }
-    return { takeoff: t, sheetCosts: costs };
+    const colors = cabinetColors(
+      project.cabinets.map((c) => c.name),
+      t.sheetResults.flatMap((r) => r.sheets),
+    );
+    return { takeoff: t, sheetCosts: costs, colors };
   }, [project]);
 
   if (takeoff.sheetResults.length === 0 && takeoff.lumberPlans.length === 0) {
@@ -203,7 +372,8 @@ export function NestingView() {
                   <div className="between" style={{ marginBottom: 7 }}>
                     <strong>Sheet {s.index + 1}</strong>
                     <span className="field-hint">
-                      {s.placements.length} parts · {(s.yield * 100).toFixed(0)}% used ·{' '}
+                      {formatFrac(s.sheetLength)}" × {formatFrac(s.sheetWidth)}" · {s.placements.length} parts ·{' '}
+                      {(s.yield * 100).toFixed(0)}% used ·{' '}
                       {(((1 - s.yield) * s.sheetWidth * s.sheetLength) / 144).toFixed(1)} sq ft offcut
                     </span>
                     <button
@@ -215,7 +385,7 @@ export function NestingView() {
                       DXF
                     </button>
                   </div>
-                  <SheetDiagram sheet={s} kerf={project.defaults.kerf} />
+                  <SheetDiagram sheet={s} colors={colors} />
                 </div>
               ))}
             </div>
