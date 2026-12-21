@@ -9,7 +9,11 @@ import {
   runStatus,
   wallFrame,
 } from '../domain/geometry';
-import { COOKTOP_TO_OVERHEAD_UNIT } from '../domain/defaults';
+import {
+  COOKTOP_TO_BARE_CABINET,
+  COOKTOP_TO_MICROWAVE_CABINET,
+  COOKTOP_TO_OVERHEAD_UNIT,
+} from '../domain/defaults';
 import { formatFrac } from '../domain/units';
 
 /** Scene units are feet; the model is in inches. */
@@ -153,22 +157,25 @@ function ClearanceDimension({
  *
  * This is the dimension that decides whether the kitchen passes inspection,
  * so it is drawn at the centre of the appliance where it cannot be missed and
- * turns red the moment it drops under the recommended 30".
+ * turns red the moment it drops under what the thing above needs: 30" to a
+ * bare cabinet, about 20" to a hood, and for an over-range microwave 30" to
+ * its top (so the 13" or so under a standard unit reads as fine).
  */
 function CookClearance({
   appliance,
   above,
   label,
+  tight,
 }: {
   appliance: Appliance;
   above: number;
   label: string;
+  tight: boolean;
 }) {
   const top = appliance.mountHeight + appliance.height;
   if (above - top < 1) return null;
 
   const gap = above - top;
-  const tight = gap < COOKTOP_TO_OVERHEAD_UNIT;
   const colour = tight ? GAP_LINE : LINE;
 
   const x = appliance.width / 2;
@@ -251,26 +258,41 @@ export function Dimensions3D({ project }: { project: Project }) {
 
   // Same idea for a range or cooktop: measure up to whatever hangs over it.
   const cookClearances = useMemo(() => {
-    const out: { appliance: Appliance; above: number; label: string }[] = [];
+    const out: { appliance: Appliance; above: number; label: string; tight: boolean }[] = [];
     for (const cook of apps) {
       if (cook.kind !== 'range' && cook.kind !== 'cooktop') continue;
       const top = cook.mountHeight + cook.height;
 
-      const overhead: { y: number; label: string }[] = [];
+      const overhead: { y: number; label: string; tight: boolean }[] = [];
       for (const a of apps) {
         if (a.id === cook.id || !overlapsInPlan(cook, a)) continue;
         if (a.mountHeight > top + 1) {
-          overhead.push({ y: a.mountHeight, label: a.kind === 'hood' ? 'to hood' : 'to microwave' });
+          overhead.push(
+            a.kind === 'microwave'
+              ? {
+                  y: a.mountHeight,
+                  label: 'to microwave',
+                  // Makers measure a microwave to its top, not its bottom.
+                  tight: a.mountHeight + a.height - top < COOKTOP_TO_MICROWAVE_CABINET - 0.25,
+                }
+              : {
+                  y: a.mountHeight,
+                  label: a.kind === 'hood' ? 'to hood' : 'to appliance',
+                  tight: a.mountHeight - top < COOKTOP_TO_OVERHEAD_UNIT,
+                },
+          );
         }
       }
       for (const c of active) {
         if (c.type !== 'wall' || !overlapsInPlan(cook, c)) continue;
         const bottom = c.mountHeight ?? 54;
-        if (bottom > top + 1) overhead.push({ y: bottom, label: 'to cabinet' });
+        if (bottom > top + 1) {
+          overhead.push({ y: bottom, label: 'to cabinet', tight: bottom - top < COOKTOP_TO_BARE_CABINET });
+        }
       }
 
       const lowest = overhead.sort((a, b) => a.y - b.y)[0];
-      if (lowest) out.push({ appliance: cook, above: lowest.y, label: lowest.label });
+      if (lowest) out.push({ appliance: cook, above: lowest.y, label: lowest.label, tight: lowest.tight });
     }
     return out;
   }, [active, apps]);
@@ -295,7 +317,13 @@ export function Dimensions3D({ project }: { project: Project }) {
       ))}
 
       {cookClearances.map((c) => (
-        <CookClearance key={`k-${c.appliance.id}`} appliance={c.appliance} above={c.above} label={c.label} />
+        <CookClearance
+          key={`k-${c.appliance.id}`}
+          appliance={c.appliance}
+          above={c.above}
+          label={c.label}
+          tight={c.tight}
+        />
       ))}
 
       {/* Leftover at the end of each wall's base run. */}
