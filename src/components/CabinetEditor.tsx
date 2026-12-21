@@ -26,6 +26,7 @@ import {
 import { formatFrac, formatIn } from '../domain/units';
 import { isEdgeband, isLumber, isSheet } from '../domain/materials';
 import { bridgeBottomForMicrowave } from '../domain/defaults';
+import { CabinetRunTools } from './RunTools';
 
 /** Shared by finished ends, finished backs and bar walls so they read alike. */
 export const PANEL_STYLE_OPTIONS: { value: PanelStyle; label: string }[] = [
@@ -83,6 +84,8 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
           </ul>
         </div>
       )}
+
+      <CabinetRunTools cabinet={cabinet} project={project} />
 
       <div className="section-title">Size &amp; Position</div>
       <div className="row">

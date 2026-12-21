@@ -15,6 +15,7 @@ import {
   COOKTOP_TO_OVERHEAD_UNIT,
 } from '../domain/defaults';
 import { formatFrac } from '../domain/units';
+import { runGaps } from '../domain/runEdits';
 
 /** Scene units are feet; the model is in inches. */
 const S = 1 / 12;
@@ -325,6 +326,56 @@ export function Dimensions3D({ project }: { project: Project }) {
           tight={c.tight}
         />
       ))}
+
+      {/* Empty wall between two units inside a run — the stretch of wall
+          left before a microwave bridge, say — so the number to fill it is
+          on screen rather than worked out by hand. */}
+      {project.room.walls.flatMap((wall) => {
+        if (wall.hidden) return [];
+        const f = wallFrame(wall, centre);
+        return ([false, true] as const).flatMap((upper) => {
+          const gaps = runGaps(project, wall.id, upper);
+          if (gaps.length === 0) return [];
+          const uppers = project.cabinets.filter((c) => c.wallId === wall.id && c.type === 'wall' && !c.excluded);
+          // Wall run: in line with the width figures across the tops.
+          // Base run: the same height as the leftover line at the end.
+          const y = upper
+            ? Math.max(...uppers.map((c) => (c.mountHeight ?? 54) + c.height), 84) + 3
+            : 38;
+          const out = 12;
+          return gaps
+            .filter((g) => g.width >= 0.25)
+            .map((g) => {
+              const at = (along: number): [number, number, number] => [
+                f.originX + f.dx * along + f.nx * out,
+                y,
+                f.originZ + f.dz * along + f.nz * out,
+              ];
+              const a = at(g.from);
+              const b = at(g.to);
+              const mid = at((g.from + g.to) / 2);
+              return (
+                <group key={`ig-${wall.id}-${upper ? 'u' : 'b'}-${g.from.toFixed(2)}`}>
+                  <DimLine
+                    pairs={[
+                      [a, b],
+                      [
+                        [a[0], a[1] - 2, a[2]],
+                        [a[0], a[1] + 2, a[2]],
+                      ],
+                      [
+                        [b[0], b[1] - 2, b[2]],
+                        [b[0], b[1] + 2, b[2]],
+                      ],
+                    ]}
+                    color={GAP_LINE}
+                  />
+                  <DimLabel at={[mid[0], mid[1] + 3, mid[2]]} text={`${formatFrac(g.width)}" gap`} tone="gap" />
+                </group>
+              );
+            });
+        });
+      })}
 
       {/* Leftover at the end of each wall's base run. */}
       {project.room.walls.map((wall) => {

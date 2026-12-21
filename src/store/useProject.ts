@@ -46,6 +46,7 @@ import {
   runStatus,
   wallFrame,
 } from '../domain/geometry';
+import { cabinetNeighbours, runProblems } from '../domain/runEdits';
 import { readJobs, writeJobs } from './jobLibrary';
 import { currentStandards } from './shopStandards';
 import { applyStandards, makeProjectFrom } from '../domain/shopStandards';
@@ -322,6 +323,31 @@ interface ProjectState {
   distributeRun: (wallId: string, upper: boolean) => void;
   /** Widen only the last cabinet to take up the leftover. */
   stretchLastInRun: (wallId: string, upper: boolean) => void;
+
+  /**
+   * Where the Add a Cabinet list puts the next cabinet: at the end of the
+   * active wall's run, or next to / in place of the selected cabinet.
+   */
+  addPlacement: AddPlacement;
+  setAddPlacement: (placement: AddPlacement) => void;
+  /** Replace keeps the old cabinet's width unless this is turned off. */
+  replaceKeepsWidth: boolean;
+  setReplaceKeepsWidth: (keep: boolean) => void;
+  /** Add from the preset list wherever `addPlacement` says. */
+  addAtPlacement: (presetKey: string) => void;
+  /** Add a cabinet right before or after another, shifting the rest of the run along. */
+  insertCabinet: (presetKey: string, targetId: string, side: 'before' | 'after') => void;
+  /**
+   * Swap a cabinet for a different one in the same spot. Keeping the width
+   * leaves the rest of the run where it is; taking the new cabinet's own
+   * width re-flows the run to suit.
+   */
+  replaceCabinet: (targetId: string, presetKey: string, keepWidth: boolean) => void;
+  /** Widen a cabinet to meet the next (or previous) cabinet, appliance or end of the wall. */
+  stretchToNeighbour: (id: string, side: 'next' | 'previous') => void;
+  /** Problems the last insert or replace left in its run, shown beside the cabinet. */
+  runNotice: { cabinetId: string; messages: string[] } | null;
+  dismissRunNotice: () => void;
   updateCabinet: (id: string, patch: Partial<Cabinet>) => void;
   autoArrange: () => void;
 
@@ -395,6 +421,31 @@ interface ProjectState {
   importJson: (json: string) => string | null;
 }
 
+export type AddPlacement = 'end' | 'before' | 'after' | 'replace';
+
+/**
+ * A cabinet built from a preset, named and ready to place. Shared by adding,
+ * inserting and replacing so all three make the same cabinet.
+ */
+function cabinetFromPreset(presetKey: string, p: Project): { cab: Cabinet; presetSetHeight: boolean } | null {
+  const preset = CABINET_PRESETS.find((x) => x.key === presetKey);
+  if (!preset) return null;
+  const base = makeCabinet(preset.type, p);
+  const cab = preset.build(base, p.defaults);
+  cab.name = `${preset.label.split('—')[0].trim()} ${p.cabinets.filter((c) => c.type === preset.type).length + 1}`;
+  // A preset that hangs itself deliberately — the microwave bridge — must
+  // not be re-aligned to the run afterwards.
+  return { cab, presetSetHeight: cab.mountHeight !== base.mountHeight };
+}
+
+/** Which run a preset's cabinet joins: the wall run or the base run. */
+export function presetIsUpper(presetKey: string): boolean {
+  return CABINET_PRESETS.find((x) => x.key === presetKey)?.type === 'wall';
+}
+
+/** Widths only go down to a sixteenth, so a stretch never overshoots the gap. */
+const floor16 = (n: number) => Math.floor(n * 16 + 1e-6) / 16;
+
 export const useProject = create<ProjectState>((set, get) => {
   /**
    * Apply a change to the open job. The job as it stood before goes on the
@@ -454,6 +505,9 @@ export const useProject = create<ProjectState>((set, get) => {
     selectedBarTopId: null,
     selectedWindowId: null,
     activeWallId: null,
+    addPlacement: 'end',
+    replaceKeepsWidth: true,
+    runNotice: null,
     view: 'design',
     showDimensions: true,
     showDoors: true,
@@ -471,6 +525,10 @@ export const useProject = create<ProjectState>((set, get) => {
       const cab = id ? get().project.cabinets.find((c) => c.id === id) : null;
       set({
         selectedCabinetId: id,
+        // A notice is about the cabinet it was raised on.
+        ...(get().runNotice?.cabinetId !== id ? { runNotice: null } : {}),
+        // Before/after/replace only mean something with a cabinet picked.
+        ...(!id ? { addPlacement: 'end' as AddPlacement } : {}),
         selectedApplianceId: null,
         selectedBarTopId: null,
         selectedWindowId: null,
@@ -711,6 +769,131 @@ export const useProject = create<ProjectState>((set, get) => {
         if (!last || status.remaining < 1 / 16) return;
         last.width = snap16(last.width + status.remaining);
         reflowRuns(p);
+      }),
+
+    setAddPlacement: (placement) => set({ addPlacement: placement }),
+    setReplaceKeepsWidth: (keep) => set({ replaceKeepsWidth: keep }),
+
+    addAtPlacement: (presetKey) => {
+      const { addPlacement, selectedCabinetId, replaceKeepsWidth } = get();
+      const target = selectedCabinetId ? get().project.cabinets.find((c) => c.id === selectedCabinetId) : undefined;
+      if (!target || addPlacement === 'end') return get().addCabinet(presetKey);
+      if (addPlacement === 'replace') return get().replaceCabinet(target.id, presetKey, replaceKeepsWidth);
+      if (!target.wallId) return get().addCabinet(presetKey);
+      get().insertCabinet(presetKey, target.id, addPlacement);
+    },
+    dismissRunNotice: () => set({ runNotice: null }),
+
+    insertCabinet: (presetKey, targetId, side) => {
+      let newId = '';
+      let problems: string[] = [];
+      commit((p) => {
+        const target = p.cabinets.find((c) => c.id === targetId);
+        if (!target || !target.wallId) return;
+        const upper = target.type === 'wall';
+        if (presetIsUpper(presetKey) !== upper) return;
+        const made = cabinetFromPreset(presetKey, p);
+        if (!made) return;
+        const { cab, presetSetHeight } = made;
+        cab.wallId = target.wallId;
+        // Re-flowing orders a run by distance along the wall, so sit the new
+        // cabinet a hair to the right or left of the target and let the
+        // packing put it hard against it and push the rest along.
+        const at = target.along ?? 0;
+        cab.along = side === 'before' ? at - 0.01 : at + 0.01;
+        if (upper && !presetSetHeight) cab.mountHeight = wallMountHeight(cab.height, p.cabinets);
+
+        const idx = p.cabinets.indexOf(target);
+        p.cabinets.splice(side === 'before' ? idx : idx + 1, 0, cab);
+        newId = cab.id;
+        reflowRuns(p);
+        problems = runProblems(p, target.wallId, upper);
+      });
+      if (!newId) return;
+      set({
+        selectedCabinetId: newId,
+        selectedApplianceId: null,
+        view: 'design',
+        runNotice: problems.length ? { cabinetId: newId, messages: problems } : null,
+      });
+    },
+
+    replaceCabinet: (targetId, presetKey, keepWidth) => {
+      let newId = '';
+      let problems: string[] = [];
+      commit((p) => {
+        const idx = p.cabinets.findIndex((c) => c.id === targetId);
+        const old = p.cabinets[idx];
+        if (!old) return;
+        const upper = old.type === 'wall';
+        if (presetIsUpper(presetKey) !== upper) return;
+        const made = cabinetFromPreset(presetKey, p);
+        if (!made) return;
+        const { cab, presetSetHeight } = made;
+
+        // Same spot, same wall, same finishes: only the kind of cabinet changes.
+        cab.wallId = old.wallId;
+        cab.along = old.along;
+        cab.x = old.x;
+        cab.z = old.z;
+        cab.rotation = old.rotation;
+        cab.pinned = old.pinned;
+        cab.overAppliance = old.overAppliance;
+        cab.finishedLeft = old.finishedLeft;
+        cab.finishedRight = old.finishedRight;
+        cab.endPanelStyle = old.endPanelStyle;
+        cab.backPanel = old.backPanel;
+        cab.crown = old.crown;
+        cab.excluded = old.excluded;
+        cab.construction = old.construction;
+        cab.doorMount = old.doorMount;
+        cab.frameOverhang = old.frameOverhang;
+        cab.joinery = old.joinery;
+        cab.boxMaterialId = old.boxMaterialId;
+        cab.faceMaterialId = old.faceMaterialId;
+        cab.backMaterialId = old.backMaterialId;
+        cab.drawerBoxMaterialId = old.drawerBoxMaterialId;
+        cab.drawerBottomMaterialId = old.drawerBottomMaterialId;
+        cab.edgebandId = old.edgebandId;
+        if (old.hingeId) cab.hingeId = old.hingeId;
+        if (old.pullId) cab.pullId = old.pullId;
+        if (keepWidth) cab.width = old.width;
+
+        if (upper && !presetSetHeight) {
+          const oldBottom = old.mountHeight ?? 54;
+          // A cabinet over a microwave or hood keeps its underside, which is
+          // what clears the unit. Anything else keeps the run's top line.
+          cab.mountHeight = old.overAppliance ? oldBottom : Math.max(0, oldBottom + old.height - cab.height);
+        }
+
+        p.cabinets[idx] = cab;
+        newId = cab.id;
+        if (cab.width !== old.width) reflowRuns(p);
+        else applyWallPlacements(p);
+        if (cab.wallId) problems = runProblems(p, cab.wallId, upper);
+      });
+      if (!newId) return;
+      set({
+        selectedCabinetId: newId,
+        runNotice: problems.length ? { cabinetId: newId, messages: problems } : null,
+      });
+    },
+
+    stretchToNeighbour: (id, side) =>
+      commit((p) => {
+        const c = p.cabinets.find((x) => x.id === id);
+        const n = cabinetNeighbours(p, id);
+        if (!c || !n) return;
+        // A cabinet riding an appliance lines its left edge up with that
+        // unit, so it can only grow to the right.
+        if (side === 'previous' && c.overAppliance) return;
+        const add = floor16(side === 'next' ? n.next.gap : n.previous.gap);
+        if (add < 1 / 16) return;
+        if (side === 'previous') c.along = (c.along ?? 0) - add;
+        c.width = c.width + add;
+        // Only empty wall is taken up, so nothing else needs to move. Packing
+        // the run here would also close gaps left on purpose elsewhere.
+        applyWallPlacements(p);
       }),
 
     alignWallTops: () =>
