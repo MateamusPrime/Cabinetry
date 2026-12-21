@@ -29,6 +29,8 @@ import { useSync } from './sync/useSync';
 import { ThemeToggle } from './components/ThemeToggle';
 import { UndoRedo } from './components/UndoRedo';
 import { AddPlacementPicker, presetFitsPlacement } from './components/RunTools';
+import { MyCabinetsSection } from './components/MyCabinets';
+import { DesignerPage } from './components/designer/DesignerPage';
 import { startRouteSync, useRoute } from './store/route';
 
 // Three.js is roughly three quarters of the bundle. Splitting it out keeps
@@ -123,6 +125,8 @@ export default function App() {
 
         {view === 'design' ? (
           <DesignViewport />
+        ) : view === 'designer' ? (
+          <DesignerPage />
         ) : (
           <div className="main pad">
             {view === 'cutlist' && <CutListView />}
@@ -224,6 +228,11 @@ function LeftPanel() {
         ))}
       </div>
       <AddPlacementPicker />
+      <MyCabinetsSection
+        filter={filter}
+        canAdd={(key) => presetFitsPlacement(key, addPlacement, selectedCabinet)}
+        onAdd={addAtPlacement}
+      />
       <div className="preset-list">
         {presets.map((p) => (
           <button

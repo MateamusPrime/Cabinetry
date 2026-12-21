@@ -361,6 +361,84 @@ export interface DrawerSpec {
   falseFront?: boolean;
 }
 
+/**
+ * What a hand-built part is, which decides its cut-list category, how it is
+ * drawn and what the estimate counts it as (a door gets hinges, a drawer front
+ * with a box gets slides).
+ */
+export type CustomPartKind =
+  | 'side'
+  | 'top'
+  | 'bottom'
+  | 'shelf'
+  | 'divider'
+  | 'back'
+  | 'stretcher'
+  | 'nailer'
+  | 'toeKick'
+  | 'door'
+  | 'drawerFront'
+  | 'faceFrameStile'
+  | 'faceFrameRail'
+  | 'filler'
+  | 'finishedPanel'
+  | 'block';
+
+/** Which of the cabinet's materials a hand-built part is cut from. */
+export type MaterialSlot = 'box' | 'face' | 'back' | 'drawerBox';
+
+/** A direction in the cabinet's own space: x across, y up, z toward the front. */
+export type Axis = 'x' | 'y' | 'z';
+
+/**
+ * One part of a cabinet designed from scratch.
+ *
+ * Parts are axis-aligned blocks in the cabinet's own space: x runs left to
+ * right across the face, y up from the bottom of the cabinet, z from the back
+ * toward the viewer. `x`, `y`, `z` is the left, bottom, back corner and `w`,
+ * `h`, `d` the size along each. The thinnest of the three is the stock
+ * thickness; the other two are the cut size.
+ */
+export interface CustomPart {
+  id: string;
+  name: string;
+  kind: CustomPartKind;
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
+  d: number;
+  /** Cut from the cabinet's box, face, back or drawer box material. */
+  slot: MaterialSlot;
+  /** A specific material instead of the slot's. Ignored if the job lacks it. */
+  materialId?: string;
+  /** Direction the grain runs. `none` lets nesting turn the part. */
+  grain: Axis | 'none';
+  /** Banded edges: none, the edge facing the front, or every edge. */
+  edges: 'none' | 'front' | 'all';
+  /** Doors only: the stile it hangs on, seen from the front. */
+  hinge?: 'left' | 'right';
+  /** Drawer fronts only: build a box and fit slides behind it. */
+  drawerBox?: boolean;
+  /** Drawer fronts only: box size. Left out, it is worked out from the front. */
+  boxWidth?: number;
+  boxHeight?: number;
+  boxDepth?: number;
+  /** Shelves only: sits on pins, so the estimate counts four. */
+  adjustable?: boolean;
+  notes?: string;
+}
+
+/**
+ * A cabinet built part by part instead of from the parametric recipe. The
+ * cabinet keeps its type, so it still joins a base or wall run, while its
+ * cut list, drawing and hardware come from these parts alone.
+ */
+export interface CustomDesign {
+  parts: CustomPart[];
+}
+
 export interface Cabinet {
   id: string;
   name: string;
@@ -470,6 +548,12 @@ export interface Cabinet {
 
   hingeId?: string;
   pullId?: string;
+
+  /**
+   * Built part by part. When set, the parts here replace everything the
+   * recipe fields (doors, drawers, shelves, corner, joinery) would build.
+   */
+  design?: CustomDesign;
 
   /** Excluded from the estimate but kept in the model. */
   excluded?: boolean;

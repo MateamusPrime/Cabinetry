@@ -1,0 +1,288 @@
+import { describe, expect, it } from 'vitest';
+import type { Cabinet, CustomPart, Project } from '../types';
+import { CABINET_PRESETS, makeCabinet, makeProject } from '../defaults';
+import {
+  cabinetCounts,
+  designBounds,
+  duplicatePart,
+  fitCabinetToDesign,
+  magnetize,
+  magnetizeFace,
+  makePart,
+  mirrorPart,
+  movePart,
+  overlappingParts,
+  partAxes,
+  partForCabinet,
+  resizePart,
+  starterDesign,
+  stretchDesign,
+  syncDesignToSize,
+} from '../customDesign';
+import { designFromCabinet } from '../designFromCabinet';
+import { generateCabinetParts, generateProjectParts } from '../partsGenerator';
+import { buildCabinetGeometry } from '../geometry';
+import { computeEstimate } from '../estimate';
+import { buildTakeoff } from '../nesting';
+import { sheetToDxf } from '../dxf';
+import { materialThickness } from '../materials';
+import {
+  cabinetFromLibrary,
+  isLibraryKey,
+  libraryIdOf,
+  libraryKey,
+  makeLibraryCabinet,
+  normalizeLibraryCabinet,
+  templateFrom,
+} from '../cabinetLibrary';
+
+function designed(project: Project, parts?: CustomPart[]): Cabinet {
+  const base = makeCabinet('base', project, { width: 24, height: 34.5, depth: 24 });
+  const t = materialThickness(project.materials, base.boxMaterialId);
+  const bt = materialThickness(project.materials, base.backMaterialId);
+  return fitCabinetToDesign({ ...base, design: parts ? { parts } : starterDesign('base', base, t, bt) });
+}
+
+describe('designed cabinets on the cut list', () => {
+  it('cuts each drawn part at its drawn size, thinnest side as the stock', () => {
+    const project = makeProject();
+    const cab = designed(project);
+    const { parts, warnings } = generateCabinetParts(cab, project);
+    expect(warnings).toEqual([]);
+    const side = parts.find((p) => p.name === 'Left side')!;
+    expect(side).toMatchObject({ category: 'side', length: 34.5, width: 24, qty: 1, materialId: cab.boxMaterialId });
+    const bottom = parts.find((p) => p.name === 'Bottom')!;
+    const t = cab.design!.parts.find((p) => p.name === 'Left side')!.w;
+    expect(bottom.length).toBe(24 - 2 * t);
+    expect(bottom.category).toBe('bottom');
+    const back = parts.find((p) => p.name === 'Back')!;
+    expect(back.materialId).toBe(cab.backMaterialId);
+  });
+
+  it('takes the grain direction as the length, and the longer side when there is none', () => {
+    const shelf = makePart('shelf', { w: 22.5, h: 0.75, d: 11, grain: 'x' });
+    expect(partAxes(shelf)).toEqual({ thick: 'y', length: 'x', width: 'z' });
+    const across = { ...shelf, grain: 'z' as const };
+    expect(partAxes(across).length).toBe('z');
+    const loose = { ...shelf, grain: 'none' as const };
+    expect(partAxes(loose).length).toBe('x');
+  });
+
+  it('warns when a part is drawn thicker than its stock', () => {
+    const project = makeProject();
+    const cab = designed(project, [makePart('side', { name: 'Chunky', w: 1.5, h: 30, d: 24 })]);
+    const { warnings } = generateCabinetParts(cab, project);
+    expect(warnings.join(' ')).toMatch(/Chunky.*1 1\/2" thick/);
+  });
+
+  it('builds a drawer box with slides behind a drawer front, and none behind a false front', () => {
+    const project = makeProject();
+    const t = 0.75;
+    const parts = [
+      ...starterDesign('base', { width: 24, height: 34.5, depth: 24 }, 0.75, 0.5).parts,
+      makePart('drawerFront', { name: 'Top drawer', x: 0, y: 28, z: 24, w: 24, h: 6, d: t, drawerBox: true }),
+      makePart('drawerFront', { name: 'Tip-out', x: 0, y: 22, z: 24, w: 24, h: 6, d: t, drawerBox: false }),
+      makePart('door', { name: 'Door', x: 0, y: 4, z: 24, w: 24, h: 18, d: t }),
+    ];
+    const cab = designed(project, parts);
+    const cut = generateCabinetParts(cab, project).parts;
+    expect(cut.filter((p) => p.category === 'drawerBoxSide')).toHaveLength(1);
+    expect(cut.find((p) => p.category === 'drawerBoxSide')!.qty).toBe(2);
+    expect(cut.filter((p) => p.category === 'drawerBottom')).toHaveLength(1);
+    expect(cabinetCounts(cab)).toMatchObject({ doors: 1, drawers: 1, falseFronts: 1 });
+
+    const est = computeEstimate({ ...project, cabinets: [cab] });
+    const hw = (id: string) => est.hardwareCounts.find((h) => h.item.id === id)?.qty ?? 0;
+    expect(hw('hw-slide-undermount')).toBe(1);
+    expect(hw('hw-hinge-softclose')).toBeGreaterThanOrEqual(2);
+  });
+
+  it('nests, prices and exports its parts like any cabinet', () => {
+    const project = makeProject();
+    const cab = designed(project);
+    const job = { ...project, cabinets: [cab] };
+    const { parts } = generateProjectParts(job);
+    expect(parts.length).toBe(cab.design!.parts.length);
+    const takeoff = buildTakeoff(parts, job.materials, job.defaults.kerf, job.defaults.sheetTrim, 0.15, () => undefined);
+    expect(takeoff.sheetResults.reduce((a, r) => a + r.sheets.length, 0)).toBeGreaterThan(0);
+    expect(computeEstimate(job).clientTotal).toBeGreaterThan(0);
+    const sheet = takeoff.sheetResults[0];
+    expect(sheetToDxf(sheet.sheets[0])).toContain('Left side');
+  });
+
+  it('draws one box per part, each where it was placed', () => {
+    const project = makeProject();
+    const cab = designed(project);
+    const boxes = buildCabinetGeometry(cab, project);
+    expect(boxes).toHaveLength(cab.design!.parts.length);
+    const side = cab.design!.parts.find((p) => p.name === 'Right side')!;
+    const box = boxes.find((b) => b.partId === side.id)!;
+    expect(box.pos[0]).toBeCloseTo(side.x + side.w / 2);
+    expect(box.size).toEqual([side.w, side.h, side.d]);
+  });
+
+  it('every from-scratch preset builds cleanly', () => {
+    const project = makeProject();
+    for (const preset of CABINET_PRESETS.filter((p) => p.key.startsWith('custom-'))) {
+      const cab = preset.build(makeCabinet(preset.type, project), project.defaults);
+      expect(cab.design!.parts.length).toBeGreaterThan(4);
+      expect(generateCabinetParts(cab, project).warnings).toEqual([]);
+      const b = designBounds(cab.design!.parts)!;
+      expect([b.x1 - b.x0, b.y1 - b.y0, b.z1 - b.z0]).toEqual([cab.width, cab.height, cab.depth]);
+    }
+  });
+});
+
+describe('editing a design', () => {
+  it('fits the cabinet to its parts and puts the corner at zero', () => {
+    const project = makeProject();
+    const cab = designed(project);
+    const moved = cab.design!.parts.map((p) => (p.name === 'Left side' ? { ...p, x: -6 } : p));
+    const fitted = fitCabinetToDesign({ ...cab, design: { parts: moved } });
+    expect(fitted.width).toBe(30);
+    expect(Math.min(...fitted.design!.parts.map((p) => p.x))).toBe(0);
+  });
+
+  it('stretches what spans the cabinet and keeps the sides their thickness', () => {
+    const project = makeProject();
+    const cab = designed(project);
+    const parts = stretchDesign(cab.design!.parts, 'x', 24, 36);
+    const t = cab.design!.parts.find((p) => p.name === 'Right side')!.w;
+    const right = parts.find((p) => p.name === 'Right side')!;
+    expect(right.w).toBe(t);
+    expect(right.x).toBe(36 - t);
+    expect(parts.find((p) => p.name === 'Bottom')!.w).toBeCloseTo(36 - 2 * t);
+    expect(parts.find((p) => p.name === 'Left side')!.x).toBe(0);
+  });
+
+  it('carries a new size onto the parts, whoever changed it', () => {
+    const project = makeProject();
+    const cab = designed(project);
+    const next = syncDesignToSize({ ...cab, width: 30, height: 30 });
+    const b = designBounds(next.design!.parts)!;
+    expect(b.x1).toBeCloseTo(30);
+    expect(b.y1).toBeCloseTo(30);
+    expect(next.width).toBeCloseTo(30);
+    // Already the right size: the same object comes back.
+    expect(syncDesignToSize(cab)).toBe(cab);
+  });
+
+  it('moves and resizes on the snap', () => {
+    const p = makePart('shelf', { x: 1, y: 10, z: 0, w: 20, h: 0.75, d: 11 });
+    expect(movePart(p, { x: 0.53, y: -0.2 }, 1 / 4)).toMatchObject({ x: 1.5, y: 9.75 });
+    expect(resizePart(p, 'x', 'max', 2.1, 1 / 8).w).toBe(22.125);
+    const fromLeft = resizePart(p, 'x', 'min', -1, 0);
+    expect(fromLeft).toMatchObject({ x: 0, w: 21 });
+    expect(resizePart(p, 'y', 'max', -5, 0).h).toBeGreaterThan(0);
+  });
+
+  it('places a new part to suit the cabinet and gives it its own name', () => {
+    const project = makeProject();
+    const cab = designed(project);
+    const shelf = partForCabinet('shelf', cab);
+    expect(shelf).toMatchObject({ kind: 'shelf', x: 0.75, w: 22.5, adjustable: true }); // default stock when none is given
+    expect(shelf.y).toBeGreaterThan(4);
+    const withShelf = { ...cab, design: { parts: [...cab.design!.parts, shelf] } };
+    expect(partForCabinet('shelf', withShelf).name).toBe('Shelf 2');
+    expect(partForCabinet('door', cab)).toMatchObject({ z: 24, slot: 'face', w: 24 });
+  });
+
+  it('mirrors to the other side and duplicates beside, not inside', () => {
+    const project = makeProject();
+    const cab = designed(project);
+    const left = cab.design!.parts.find((p) => p.name === 'Left side')!;
+    const mirrored = mirrorPart(cab.design!.parts, left, 24);
+    expect(mirrored).toMatchObject({ name: 'Right side', x: 24 - left.w });
+    const copy = duplicatePart(cab.design!.parts, left);
+    expect(copy.x).toBe(left.w + 1);
+    expect(copy.id).not.toBe(left.id);
+    const door = makePart('door', { hinge: 'left', x: 0, w: 12 });
+    expect(mirrorPart([door], door, 24)).toMatchObject({ hinge: 'right', x: 12 });
+  });
+
+  it('catches a dragged part against the faces of the others', () => {
+    const left = makePart('side', { x: 0, y: 0, z: 0, w: 0.71875, h: 30, d: 24 });
+    const shelf = makePart('shelf', { x: 0.9, y: 10, z: 0, w: 20, h: 0.75, d: 23 });
+    expect(magnetize(shelf, [left], ['x'], 0.25).x).toBe(0.71875);
+    expect(magnetize(shelf, [left], ['x'], 0.1).x).toBe(0.9);
+    const grown = magnetizeFace({ ...shelf, x: 0.71875, w: 22.4 }, [{ ...left, x: 23.28125 }], 'x', 'max', 0.25);
+    expect(grown.x + grown.w).toBe(23.28125);
+  });
+
+  it('flags parts that run into each other, but not a dado-deep housing', () => {
+    const a = makePart('side', { x: 0, y: 0, z: 0, w: 0.75, h: 30, d: 24 });
+    const housed = makePart('shelf', { x: 0.5, y: 10, z: 0, w: 22, h: 0.75, d: 23 });
+    expect(overlappingParts([a, housed])).toHaveLength(0);
+    const clash = makePart('shelf', { x: -2, y: 10, z: 0, w: 22, h: 0.75, d: 23 });
+    expect(overlappingParts([a, clash])).toHaveLength(1);
+  });
+});
+
+describe('starting a design from a library cabinet', () => {
+  it('turns its drawing into parts that cut much like the original', () => {
+    const project = makeProject();
+    const preset = CABINET_PRESETS.find((p) => p.key === 'base-door-drawer')!;
+    const cab = preset.build(makeCabinet('base', project), project.defaults);
+    const { parts, skipped } = designFromCabinet(cab, project);
+    expect(skipped).toEqual([]);
+    const kinds = parts.map((p) => p.kind);
+    expect(kinds.filter((k) => k === 'door')).toHaveLength(2);
+    expect(kinds.filter((k) => k === 'drawerFront')).toHaveLength(1);
+    expect(kinds.filter((k) => k === 'side')).toHaveLength(2);
+    // The toe leg folds back into its side instead of being a second piece.
+    const side = parts.find((p) => p.kind === 'side')!;
+    expect(side.y).toBe(0);
+    expect(side.h).toBe(cab.height);
+    expect(side.notes).toMatch(/toe notch/);
+
+    const asDesign = fitCabinetToDesign({ ...cab, design: { parts } });
+    expect(asDesign.width).toBeCloseTo(cab.width);
+    expect(asDesign.height).toBeCloseTo(cab.height);
+    expect(cabinetCounts(asDesign)).toMatchObject({ doors: 2, drawers: 1 });
+  });
+
+  it('leaves out shaped corner pieces and says so', () => {
+    const project = makeProject();
+    const preset = CABINET_PRESETS.find((p) => p.key === 'base-corner-diagonal')!;
+    const cab = preset.build(makeCabinet('base', project), project.defaults);
+    expect(designFromCabinet(cab, project).skipped.length).toBeGreaterThan(0);
+  });
+});
+
+describe('My cabinets', () => {
+  it('saves a cabinet without its place in the job', () => {
+    const project = makeProject();
+    const cab = { ...makeCabinet('base', project), wallId: 'w1', along: 48, x: 10, pinned: true };
+    const t = templateFrom(cab) as unknown as Record<string, unknown>;
+    for (const k of ['id', 'x', 'z', 'wallId', 'along', 'pinned']) expect(t[k]).toBeUndefined();
+    expect(t.width).toBe(cab.width);
+  });
+
+  it('builds a fresh cabinet for another job, falling back to its own materials', () => {
+    const project = makeProject();
+    const cab = designed(project);
+    const item = makeLibraryCabinet({ ...cab, boxMaterialId: 'not-in-this-job' }, 'Spice pullout');
+    const other = makeProject();
+    const base = makeCabinet('base', other);
+    const made = cabinetFromLibrary(item, base, other);
+    expect(made.id).toBe(base.id);
+    expect(made.name).toBe('Spice pullout');
+    expect(made.boxMaterialId).toBe(other.defaultBoxMaterialId);
+    expect(made.design!.parts).toHaveLength(cab.design!.parts.length);
+    expect(made.design!.parts[0].id).not.toBe(cab.design!.parts[0].id);
+  });
+
+  it('keys saved cabinets apart from the built-in list', () => {
+    expect(isLibraryKey(libraryKey('abc'))).toBe(true);
+    expect(libraryIdOf(libraryKey('abc'))).toBe('abc');
+    expect(isLibraryKey('base-2door')).toBe(false);
+  });
+
+  it('cleans up a saved cabinet read back from storage', () => {
+    expect(normalizeLibraryCabinet(null)).toBeNull();
+    const project = makeProject();
+    const item = makeLibraryCabinet(designed(project), 'Box');
+    const back = normalizeLibraryCabinet(JSON.parse(JSON.stringify(item)), item.id)!;
+    expect(back.cabinet.design!.parts).toHaveLength(item.cabinet.design!.parts.length);
+  });
+});

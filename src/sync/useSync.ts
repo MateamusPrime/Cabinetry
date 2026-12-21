@@ -8,6 +8,8 @@ import { onStandardsSaved, useShopStandards } from '../store/shopStandards';
 import { syncStandards } from './standards';
 import { onClientsSaved, useClients } from '../store/clients';
 import { queueAllClients, syncClients } from './clients';
+import { onLibrarySaved, useCabinetLibrary } from '../store/cabinetLibrary';
+import { queueAllLibrary, syncLibrary } from './cabinetLibrary';
 import { isAppPagePath, rememberSignInReturnPath, takeSignInReturnPath } from '../routePaths';
 import { createSupabase, NetworkError, SupabaseError, type Session, type SupabaseApi } from './supabase';
 
@@ -63,6 +65,8 @@ const remoteChangeListeners = new Set<RemoteChangeListener>();
 onStandardsSaved(() => requestSync());
 // So does a change to the client list.
 onClientsSaved(() => requestSync());
+// And a change to My cabinets.
+onLibrarySaved(() => requestSync());
 const signInListeners = new Set<SignInListener>();
 
 /** True when changes made now will reach the cloud. */
@@ -100,6 +104,7 @@ export function resetSyncForTests(): void {
   again = false;
   useShopStandards.getState().setCloud('local');
   useClients.getState().setCloud('local');
+  useCabinetLibrary.getState().setCloud('local');
   // Listeners stay: the project store registers them once, at import.
   useSync.setState({
     status: 'off',
@@ -157,6 +162,7 @@ export const useSync = create<SyncState>((set, get) => {
     timer = null;
     useShopStandards.getState().setCloud('local');
     useClients.getState().setCloud('local');
+    useCabinetLibrary.getState().setCloud('local');
     set({ status: 'signedOut', email: null, message });
   };
 
@@ -172,6 +178,7 @@ export const useSync = create<SyncState>((set, get) => {
     ledger.cursor = null;
     writeLedger(ledger);
     queueAllClients();
+    queueAllLibrary();
     set({ status: 'idle', email: s.user.email, message: null, codeSentTo: null });
     for (const fn of signInListeners) fn();
     void get().syncNow();
@@ -246,6 +253,25 @@ export const useSync = create<SyncState>((set, get) => {
     }
   };
 
+  /** My cabinets ride along too; trouble there never stops job sync. */
+  const runLibrary = async (a: SupabaseApi, userId: string) => {
+    const lib = useCabinetLibrary.getState();
+    try {
+      const r = await syncLibrary(
+        {
+          pull: (since) => authed((t) => a.pullLibrary(t, since)),
+          push: (rows) => authed((t) => a.pushLibrary(t, rows)),
+        },
+        userId,
+      );
+      if (r.status === 'done' && r.changed) lib.reload();
+      lib.setCloud(r.status === 'missing' ? 'missing' : 'synced');
+    } catch (e) {
+      if (e instanceof NetworkError) throw e;
+      lib.setCloud('local');
+    }
+  };
+
   const runSync = async () => {
     if (!api || !session) return;
     set({ status: 'syncing' });
@@ -265,6 +291,8 @@ export const useSync = create<SyncState>((set, get) => {
       await runStandards(a, userId);
       if (!session) return;
       await runClients(a, userId);
+      if (!session) return;
+      await runLibrary(a, userId);
       if (!session) return;
       set({ status: 'idle', lastSyncedAt: new Date().toISOString(), message: null });
     } catch (e) {

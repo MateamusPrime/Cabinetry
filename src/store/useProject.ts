@@ -46,6 +46,13 @@ import { cabinetNeighbours, runProblems } from '../domain/runEdits';
 import { HANGS_UNDER_CABINET, looksLikeProject, migrateProject, stackOver } from '../domain/jobOps';
 import { readJobs, writeJobs } from './jobLibrary';
 import { currentStandards } from './shopStandards';
+import { libraryCabinet } from './cabinetLibrary';
+import { cabinetFromLibrary, isLibraryKey, libraryIdOf, libraryKey } from '../domain/cabinetLibrary';
+import { fitCabinetToDesign, starterDesign, syncDesignToSize } from '../domain/customDesign';
+import { materialThickness } from '../domain/materials';
+import { designFromCabinet } from '../domain/designFromCabinet';
+import type { CabinetPreset } from '../domain/defaults';
+import type { CustomPart } from '../domain/types';
 import { applyStandards, makeProjectFrom } from '../domain/shopStandards';
 import { markPending } from '../sync/ledger';
 import { isSyncActive, onRemoteChange, onSignIn, requestSync } from '../sync/useSync';
@@ -132,7 +139,7 @@ function persist(p: Project) {
   }
 }
 
-export type ViewMode = 'design' | 'cutlist' | 'nesting' | 'estimate' | 'settings' | 'jobs';
+export type ViewMode = 'design' | 'designer' | 'cutlist' | 'nesting' | 'estimate' | 'settings' | 'jobs';
 
 interface ProjectState {
   project: Project;
@@ -205,6 +212,15 @@ interface ProjectState {
   runNotice: { cabinetId: string; messages: string[] } | null;
   dismissRunNotice: () => void;
   updateCabinet: (id: string, patch: Partial<Cabinet>) => void;
+  /**
+   * Change a designed cabinet's parts. The cabinet takes the size the parts
+   * add up to. `key` groups a drag into one undo step; null starts a new one.
+   */
+  updateDesign: (id: string, fn: (parts: CustomPart[]) => CustomPart[], key?: string | null) => void;
+  /** Break a recipe cabinet into parts to edit by hand. Returns pieces it could not carry over. */
+  convertToDesign: (id: string) => string[];
+  /** Go back to building the cabinet from its recipe settings. */
+  dropDesign: (id: string) => void;
   autoArrange: () => void;
 
   addDrawer: (cabinetId: string, frontHeight?: number) => void;
@@ -283,12 +299,61 @@ export type AddPlacement = 'end' | 'before' | 'after' | 'replace';
  * A cabinet built from a preset, named and ready to place. Shared by adding,
  * inserting and replacing so all three make the same cabinet.
  */
-function cabinetFromPreset(presetKey: string, p: Project): { cab: Cabinet; presetSetHeight: boolean } | null {
-  const preset = CABINET_PRESETS.find((x) => x.key === presetKey);
+/**
+ * A preset by its key: a built-in one, or a cabinet from My cabinets (keys
+ * starting `my:`), which builds the saved cabinet for this job.
+ */
+export function findPreset(presetKey: string): CabinetPreset | null {
+  if (isLibraryKey(presetKey)) {
+    const item = libraryCabinet(libraryIdOf(presetKey));
+    if (!item) return null;
+    return {
+      key: libraryKey(item.id),
+      label: item.name,
+      type: item.type,
+      description: '',
+      build: (base) => base,
+    };
+  }
+  return CABINET_PRESETS.find((x) => x.key === presetKey) ?? null;
+}
+
+/** "Name", or "Name 2" when the job already has one by that name. */
+function uniqueName(p: Project, name: string): string {
+  const used = new Set(p.cabinets.map((c) => c.name));
+  if (!used.has(name)) return name;
+  for (let i = 2; ; i++) if (!used.has(`${name} ${i}`)) return `${name} ${i}`;
+}
+
+/** Build a preset's cabinet for this job, naming it the way the add list does. */
+function buildFromPreset(presetKey: string, p: Project): { cab: Cabinet; base: Cabinet } | null {
+  const preset = findPreset(presetKey);
   if (!preset) return null;
   const base = makeCabinet(preset.type, p);
+  if (isLibraryKey(presetKey)) {
+    const item = libraryCabinet(libraryIdOf(presetKey))!;
+    const cab = cabinetFromLibrary(item, base, p);
+    cab.name = uniqueName(p, item.name);
+    return { cab, base };
+  }
   const cab = preset.build(base, p.defaults);
+  // A from-scratch box is drawn in this job's own stock thicknesses.
+  if (presetKey.startsWith('custom-') && cab.design) {
+    cab.design = starterDesign(
+      cab.type,
+      cab,
+      materialThickness(p.materials, cab.boxMaterialId),
+      materialThickness(p.materials, cab.backMaterialId),
+    );
+  }
   cab.name = `${preset.label.split('—')[0].trim()} ${p.cabinets.filter((c) => c.type === preset.type).length + 1}`;
+  return { cab, base };
+}
+
+function cabinetFromPreset(presetKey: string, p: Project): { cab: Cabinet; presetSetHeight: boolean } | null {
+  const made = buildFromPreset(presetKey, p);
+  if (!made) return null;
+  const { cab, base } = made;
   // A preset that hangs itself deliberately — the microwave bridge — must
   // not be re-aligned to the run afterwards.
   return { cab, presetSetHeight: cab.mountHeight !== base.mountHeight };
@@ -296,7 +361,7 @@ function cabinetFromPreset(presetKey: string, p: Project): { cab: Cabinet; prese
 
 /** Which run a preset's cabinet joins: the wall run or the base run. */
 export function presetIsUpper(presetKey: string): boolean {
-  return CABINET_PRESETS.find((x) => x.key === presetKey)?.type === 'wall';
+  return findPreset(presetKey)?.type === 'wall';
 }
 
 /** Widths only go down to a sixteenth, so a stretch never overshoots the gap. */
@@ -313,6 +378,9 @@ export const useProject = create<ProjectState>((set, get) => {
       const before = state.project;
       const next: Project = JSON.parse(JSON.stringify(before));
       fn(next);
+      // A designed cabinet resized by anything (the size boxes, a run
+      // stretched to fill the wall) carries the new size onto its parts.
+      next.cabinets = next.cabinets.map((c) => (c.design ? syncDesignToSize(c) : c));
       next.updatedAt = new Date().toISOString();
       persist(next);
 
@@ -417,12 +485,14 @@ export const useProject = create<ProjectState>((set, get) => {
     },
 
     addCabinet: (presetKey) => {
-      const preset = CABINET_PRESETS.find((p) => p.key === presetKey);
+      const preset = findPreset(presetKey);
       if (!preset) return;
       let newId = '';
+      let designed = false;
       commit((p) => {
-        const base = makeCabinet(preset.type, p);
-        const cab = preset.build(base, p.defaults);
+        const made = buildFromPreset(presetKey, p)!;
+        const { cab, base } = made;
+        designed = !!cab.design && presetKey.startsWith('custom-');
 
         // A wall cabinet added while an over-range microwave or hood is
         // selected goes on top of it, not at the far end of the run.
@@ -441,7 +511,6 @@ export const useProject = create<ProjectState>((set, get) => {
         // A preset that hangs itself deliberately — the microwave bridge —
         // must not be re-aligned to the run afterwards.
         const presetSetHeight = cab.mountHeight !== base.mountHeight;
-        cab.name = `${preset.label.split('—')[0].trim()} ${p.cabinets.filter((c) => c.type === preset.type).length + 1}`;
         // Drop the new cabinet at the end of its own run. Wall cabinets hang
         // above the base run, so they start their own line rather than
         // continuing past the end of the floor cabinets.
@@ -474,8 +543,46 @@ export const useProject = create<ProjectState>((set, get) => {
       });
       // The editor lives in the design view's right panel, so select the new
       // cabinet and make sure that view is the one on screen.
-      set({ selectedCabinetId: newId, selectedApplianceId: null, view: 'design' });
+      // Starting a cabinet from scratch goes straight to the designer.
+      set({ selectedCabinetId: newId, selectedApplianceId: null, view: designed ? 'designer' : 'design' });
     },
+
+    updateDesign: (id, fn, key) =>
+      commit((p) => {
+        const idx = p.cabinets.findIndex((x) => x.id === id);
+        const c = p.cabinets[idx];
+        if (!c || !c.design) return;
+        const oldWidth = c.width;
+        const parts = fn(c.design.parts);
+        const shift = parts.length ? Math.min(...parts.map((x) => x.x)) : 0;
+        const fitted = fitCabinetToDesign({ ...c, design: { ...c.design, parts } });
+        // A part pulled past the left end grows the cabinet that way, so the
+        // cabinet steps left with it instead of everything jumping right.
+        if (shift < 0 && fitted.along !== undefined) fitted.along += shift;
+        p.cabinets[idx] = fitted;
+        if (Math.abs(fitted.width - oldWidth) > 1e-6) reflowRuns(p);
+        else if (fitted.wallId) applyWallPlacements(p);
+      }, key === undefined ? editSource() : key),
+
+    convertToDesign: (id) => {
+      let skipped: string[] = [];
+      commit((p) => {
+        const idx = p.cabinets.findIndex((x) => x.id === id);
+        const c = p.cabinets[idx];
+        if (!c || c.design) return;
+        const made = designFromCabinet(c, p);
+        skipped = made.skipped;
+        p.cabinets[idx] = fitCabinetToDesign({ ...c, design: { parts: made.parts } });
+        reflowRuns(p);
+      }, null);
+      return skipped;
+    },
+
+    dropDesign: (id) =>
+      commit((p) => {
+        const c = p.cabinets.find((x) => x.id === id);
+        if (c) delete c.design;
+      }, null),
 
     duplicateCabinet: (id) => {
       let newId = '';

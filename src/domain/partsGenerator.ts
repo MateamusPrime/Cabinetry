@@ -12,6 +12,7 @@ import type {
   Project,
 } from './types';
 import { materialThickness } from './materials';
+import { customPartInputs } from './customDesign';
 import { formatFrac, formatIn, snap32 } from './units';
 
 /**
@@ -812,6 +813,15 @@ export function generateCabinetParts(
       notes: p.notes,
     });
   };
+
+  // A cabinet designed part by part is cut from exactly the parts drawn.
+  if (cabinet.design) {
+    const custom = customPartInputs(cabinet, project, spec);
+    for (const p of custom.inputs) add(p);
+    warnings.push(...custom.warnings);
+    if (cabinet.design.parts.length === 0) warnings.push(`${cabinet.name}: has no parts yet. Add some in the designer.`);
+    return { parts: out, warnings: [...new Set(warnings.filter((w) => !layout.warnings.includes(w)))], layout };
+  }
 
   // A filler is one panel, not a carcass. Bail out before any box parts.
   if (cabinet.type === 'filler') {

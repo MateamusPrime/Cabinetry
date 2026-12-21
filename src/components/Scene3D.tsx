@@ -237,6 +237,8 @@ function CabinetMesh({
       {showDoors &&
         boxes
           .filter((b) => b.role === 'door' || b.role === 'drawerFront')
+          // A designed front turned on its side has no face toward the room to take a pull.
+          .filter((b) => b.size[2] <= Math.min(b.size[0], b.size[1]))
           .flatMap((b) => {
             const isDrawer = b.role === 'drawerFront';
             // Work in the panel's own frame so a rotated corner door places
@@ -288,7 +290,7 @@ function CabinetMesh({
             // Door: the pull goes on the edge that opens, opposite the hinges.
             // The rule lives in the domain layer so it can be tested.
             const inset = 2.25;
-            const x = doorPullSide(cabinet, b.pos[0]) === 'right' ? right - inset : left + inset;
+            const x = (b.pullSide ?? doorPullSide(cabinet, b.pos[0])) === 'right' ? right - inset : left + inset;
 
             const len = Math.min(6, b.size[1] * 0.35);
             const y =

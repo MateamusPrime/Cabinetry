@@ -17,7 +17,8 @@ import type {
   Wall,
   WindowOpening,
 } from './types';
-import { DEFAULT_FINISHES, DEFAULT_HARDWARE, DEFAULT_MATERIALS } from './materials';
+import { DEFAULT_FINISHES, DEFAULT_HARDWARE, DEFAULT_MATERIALS, materialThickness } from './materials';
+import { starterDesign } from './customDesign';
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -466,6 +467,31 @@ export const CABINET_PRESETS: CabinetPreset[] = [
       adjustableShelves: false,
     }),
   },
+  /*
+   * Built part by part in the designer. They start as a plain box so there is
+   * something to push around; every part can be moved, resized or deleted.
+   */
+  ...(['base', 'wall', 'tall'] as const).map(
+    (type): CabinetPreset => ({
+      key: `custom-${type}`,
+      label: `Custom — Design ${type === 'wall' ? 'an upper' : type === 'tall' ? 'a tall cabinet' : 'a base'} from scratch`,
+      type,
+      description: 'Opens the designer with a plain box to build on, part by part.',
+      build: (c) => ({
+        ...c,
+        doorCount: 0,
+        drawers: [],
+        shelfCount: 0,
+        adjustableShelves: false,
+        design: starterDesign(
+          type,
+          c,
+          materialThickness(DEFAULT_MATERIALS, c.boxMaterialId),
+          materialThickness(DEFAULT_MATERIALS, c.backMaterialId),
+        ),
+      }),
+    }),
+  ),
 ];
 
 // ---------------------------------------------------------------------------
