@@ -58,8 +58,8 @@ The result lands in `dist/`. Run `npm run preview` to serve it locally.
 
 ## Hosting
 
-The live site is https://cabinetry.mwfranzen55.workers.dev, a Cloudflare Worker
-that serves `dist/` as static assets (`wrangler.jsonc`, no Worker script). Any
+The live site is https://cabinetry.tallystickstudios.com (also reachable at
+https://cabinetry.mwfranzen55.workers.dev), a Cloudflare Worker that serves `dist/` as static assets (`wrangler.jsonc`, no Worker script). Any
 path that isn't a real file falls back to `index.html`.
 
 Cloudflare builds and deploys it itself through Workers Builds, which is
@@ -89,7 +89,7 @@ corner wall cabinet, crown, and two appliances.
 
 ## Cloud sync
 
-Optional. With it set up, the Jobs panel offers **Email me a sign-in link**.
+Optional. With it set up, the **Sign in** button at the top right offers **Email me a sign-in link**.
 Once signed in, the job library and the open job sync on their own: a few
 seconds after a change, when the page comes back into view, when the
 connection returns, and every couple of minutes. Each job keeps the newest
@@ -148,7 +148,11 @@ Caddy file is also kept in another repo, add the same lines there, or that
 repo's next deploy of the file drops the route.
 
 1. Deploy this site first, so the email templates are live.
-2. On the server: `sudo bash setup-cabinetry-auth.sh --from noreply@yourdomain.com`.
+2. On the server: `sudo bash setup-cabinetry-auth.sh --from signin@yourdomain.com`.
+   Serve the site from a subdomain of that same domain (`--site`, default
+   `https://cabinetry.tallystickstudios.com`): Gmail tends to file a sign-in
+   email as spam when its link points somewhere other than the sender's
+   domain, and when the sender is a "noreply" address.
    The mail account the server already uses must be allowed to send from that
    address (verify the domain with the mail provider).
 3. Build with `VITE_SUPABASE_AUTH_URL` set to the address it prints
