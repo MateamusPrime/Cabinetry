@@ -314,6 +314,18 @@ export function frontalWidth(cabinet: Cabinet): number {
 }
 
 /**
+ * How much of a blind corner's face is closed off on the blind side.
+ *
+ * The frame runs the cabinet's full width; this much of it, from the blind end
+ * to where the opening's mullion stands, is covered by a panel. What is left
+ * is the reachable face the fronts are sized against.
+ */
+export function blindFaceWidth(cabinet: Cabinet): number {
+  if (cabinet.corner !== 'blind') return 0;
+  return Math.max(0, cabinet.width - frontalWidth(cabinet));
+}
+
+/**
  * Work out door and drawer-front sizes.
  *
  * The user specifies drawer *front* heights (that is what shows), so the
@@ -1068,12 +1080,14 @@ export function generateCabinetParts(
 
   // --- Corner squaring blocks --------------------------------------------
   /*
-   * Four braces, one under each end of the front and rear stretchers (or the
-   * top), screwed to the side. Each is a length of a rip with both ends cut
-   * at 45° the opposite way, so it lands flat on the stretcher and the side
-   * and stops short of the corner, leaving a hole for an install screw.
+   * Four braces laid flat across the top corners of a base cabinet: one
+   * behind each end of the front stretcher and one in front of each end of
+   * the rear stretcher (or under the top), screwed to the side. Each is a
+   * length of a rip with both ends cut at 45° the opposite way, stopping short
+   * of the corner to leave a hole for an install screw. Wall cabinets take
+   * none: they hang from their backs and have no counter to fasten.
    */
-  if (spec.cornerBlocks && corner !== 'diagonal') {
+  if (spec.cornerBlocks && isBase && corner !== 'diagonal') {
     const b = cornerBlockShape(spec);
     const under = isBase && spec.baseTopStyle === 'stretchers' ? 'stretchers' : 'top';
     add({
@@ -1086,7 +1100,7 @@ export function generateCabinetParts(
       grain: 'length',
       notes:
         `${formatFrac(b.rip)}" rip, both ends cut 45° the opposite way to ${formatFrac(snap32(b.longEdge))}" on the long edge. ` +
-        `One under each end of the front and rear ${under === 'stretchers' ? 'stretchers' : 'edges of the top'}, ` +
+        `Laid flat across each top corner, ${under === 'stretchers' ? 'level with the front and rear stretchers' : 'under the front and rear edges of the top'}, ` +
         `${formatFrac(b.gap)}" short of the corner to leave a screw hole`,
     });
   }
@@ -1328,15 +1342,23 @@ export function generateCabinetParts(
     // Rails span the face, which on a corner is the 45 degree front or the
     // reachable part of a blind — not the cabinet's plan width. The frame is
     // full nominal width regardless of how far the box is set in behind it.
-    const railLength = frontalWidth(cabinet) - 2 * spec.frameStileWidth;
-    const railCount = 2 + Math.max(0, layout.openings.length - 1);
+    /*
+     * A blind corner's frame spans the full width: its top and bottom rails
+     * run stile to stile, while the mid rails only cross the opening, which
+     * ends at a mullion. A panel closes the frame over the blind part.
+     */
+    const blindW = blindFaceWidth(cabinet);
+    const stile = spec.frameStileWidth;
+    const midRailLength = frontalWidth(cabinet) - 2 * stile;
+    const railLength = blindW > 0 ? cabinet.width - 2 * stile : midRailLength;
+    const midRails = Math.max(0, layout.openings.length - 1);
 
     add({
       name: 'Face Frame Stile',
       category: 'faceFrameStile',
       materialId: cabinet.faceMaterialId,
       length: stileLength,
-      width: spec.frameStileWidth,
+      width: stile,
       qty: 2,
       grain: 'length',
     });
@@ -1354,14 +1376,61 @@ export function generateCabinetParts(
       grain: 'length',
       notes: crowned ? 'Wider so the crown has something to fasten into' : undefined,
     });
-    if (railCount > 1) {
+    if (blindW > 0) {
       add({
         name: 'Face Frame Rail',
         category: 'faceFrameRail',
         materialId: cabinet.faceMaterialId,
         length: railLength,
         width: spec.frameRailWidth,
-        qty: railCount - 1,
+        qty: 1,
+        grain: 'length',
+        notes: 'Bottom rail, full width',
+      });
+      if (midRails > 0) {
+        add({
+          name: 'Face Frame Rail',
+          category: 'faceFrameRail',
+          materialId: cabinet.faceMaterialId,
+          length: midRailLength,
+          width: spec.frameRailWidth,
+          qty: midRails,
+          grain: 'length',
+          notes: 'Across the opening only, mullion to stile',
+        });
+      }
+      const openHeight =
+        layout.openings.reduce((sum, o) => sum + o.openingHeight, 0) + midRails * spec.frameRailWidth;
+      add({
+        name: 'Blind Mullion',
+        category: 'faceFrameMullion',
+        materialId: cabinet.faceMaterialId,
+        length: openHeight,
+        width: stile,
+        qty: 1,
+        grain: 'length',
+        notes: `Between the rails, ${snap32(blindW)}" from the ${cabinet.blindSide === 'right' ? 'right' : 'left'} end: the edge of the opening`,
+      });
+      if (blindW - stile > 0.5) {
+        add({
+          name: 'Blind Panel',
+          category: 'filler',
+          materialId: cabinet.faceMaterialId,
+          length: openHeight,
+          width: blindW - stile,
+          qty: 1,
+          grain: 'length',
+          notes: 'Closes the frame over the blind part, stile to mullion',
+        });
+      }
+    } else {
+      add({
+        name: 'Face Frame Rail',
+        category: 'faceFrameRail',
+        materialId: cabinet.faceMaterialId,
+        length: railLength,
+        width: spec.frameRailWidth,
+        qty: midRails + 1,
         grain: 'length',
       });
     }
@@ -1380,6 +1449,31 @@ export function generateCabinetParts(
           notes: 'Inset door pair divider',
         });
       }
+    }
+  }
+
+  // --- Frameless blind panel ---------------------------------------------
+  // The fronts only cover the reachable part of a blind corner, so a fixed
+  // panel, level with them, closes the rest.
+  if (frameless && corner === 'blind' && layout.openings.length > 0) {
+    const blindW = blindFaceWidth(cabinet);
+    const stack =
+      layout.openings.reduce((sum, o) => sum + o.frontHeight, 0) +
+      (layout.openings.length - 1) * spec.revealBetween;
+    // Matches the 3D: a reveal at the outer end, a between gap at the door.
+    const width = blindW - spec.revealBetween;
+    if (width > 0.5) {
+      add({
+        name: 'Blind Panel',
+        category: 'filler',
+        materialId: cabinet.faceMaterialId,
+        length: stack,
+        width,
+        qty: 1,
+        grain: 'length',
+        banded: ALL,
+        notes: 'Fixed over the blind part of the face, level with the fronts',
+      });
     }
   }
 

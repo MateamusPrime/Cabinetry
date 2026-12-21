@@ -106,25 +106,90 @@ describe('corner squaring blocks', () => {
     expect(generateCabinetParts(cab, project).parts.some((p) => p.category === 'cornerBlock')).toBe(false);
   });
 
-  it('are drawn as four upright braces under the stretchers, leaving the corner open', () => {
+  it('are drawn as four braces laid flat across the top corners, leaving the corner open', () => {
     const { project, cab } = setup({ joinery: { cornerBlocks: true } });
     const spec = specFor(cab, project.defaults);
     const t = materialThickness(project.materials, cab.boxMaterialId);
     const blocks = buildCabinetGeometry(cab, project).filter((b) => b.role === 'block');
     expect(blocks).toHaveLength(4);
     for (const b of blocks) {
-      expect(b.face).toHaveLength(4);
-      // Its top edge sits on the underside of the stretcher: the flat front
-      // one, or the bottom edge of the rear one standing on edge...
-      const top = Math.max(...b.face!.map((p) => p[1]));
-      const expected = /front/.test(b.label ?? '') ? cab.height - t : cab.height - spec.stretcherWidth;
-      expect(top).toBeCloseTo(expected, 6);
-      // ...and no point of it touches the inside corner itself.
-      const xs = b.face!.map((p) => p[0]);
+      // A plan outline extruded the stock thickness, flush with the top.
+      expect(b.polygon).toHaveLength(4);
+      expect(b.size[1]).toBeCloseTo(t, 6);
+      expect(b.pos[1] + t / 2).toBeCloseTo(cab.height, 6);
+      // Front ones tuck behind the flat front stretcher, rear ones in front of
+      // the rear stretcher standing on the back.
+      const zs = b.polygon!.map((p) => p[1]);
+      if (/front/.test(b.label ?? '')) {
+        expect(Math.max(...zs)).toBeCloseTo(cab.depth - spec.stretcherWidth, 1);
+      } else {
+        expect(Math.max(...zs)).toBeLessThan(cab.depth / 2);
+      }
+      // No point of it touches the inside corner itself.
+      const xs = b.polygon!.map((p) => p[0]);
       const sideX = xs.find((x, i) => xs.indexOf(x) !== i)!;
-      expect(b.face!.some((p) => p[0] === sideX && Math.abs(p[1] - top) < 1e-9)).toBe(false);
+      const cornerZ = zs.find((z, i) => zs.indexOf(z) !== i)!;
+      expect(b.polygon!.some((p) => p[0] === sideX && p[1] === cornerZ)).toBe(false);
     }
     expect(spec.cornerBlockGap).toBe(2);
+  });
+
+  it('leave wall cabinets out, in the cut list and in 3D', () => {
+    const { project } = setup();
+    project.defaults.cornerBlocks = true;
+    const wall = makeCabinet('wall', project, { width: 30 });
+    project.cabinets = [wall];
+    expect(generateCabinetParts(wall, project).parts.some((p) => p.category === 'cornerBlock')).toBe(false);
+    expect(buildCabinetGeometry(wall, project).some((b) => b.role === 'block')).toBe(false);
+  });
+});
+
+describe('blind corner base', () => {
+  const blind = (construction: 'faceFrame' | 'frameless', blindSide: 'left' | 'right' = 'left') => {
+    const { project, cab } = setup({ corner: 'blind', width: 36, blindWidth: 24, blindSide, doorCount: 1, drawers: [] });
+    project.defaults.construction = construction;
+    return { project, cab, boxes: buildCabinetGeometry(cab, project) };
+  };
+
+  it('puts a face frame door on the reachable side and closes the blind side', () => {
+    const { project, cab, boxes } = blind('faceFrame');
+    const stile = project.defaults.frameStileWidth;
+    const doors = boxes.filter((b) => b.role === 'door');
+    expect(doors).toHaveLength(1);
+    const door = doors[0];
+    // Reachable face is 12": the door is centred on it, not on the cabinet.
+    expect(door.pos[0]).toBeCloseTo(24 + 6, 3);
+    expect(door.pos[0] - door.size[0] / 2).toBeGreaterThan(24);
+    const mullion = boxes.find((b) => b.label === 'Blind mullion')!;
+    expect(mullion.pos[0]).toBeCloseTo(24 + stile / 2, 6);
+    const panel = boxes.find((b) => b.label === 'Blind panel')!;
+    expect(panel.pos[0] - panel.size[0] / 2).toBeCloseTo(stile, 6);
+    expect(panel.pos[0] + panel.size[0] / 2).toBeCloseTo(24, 6);
+
+    const parts = generateCabinetParts(cab, project).parts;
+    expect(parts.find((p) => p.name === 'Blind Mullion')).toMatchObject({ qty: 1, width: stile });
+    expect(parts.find((p) => p.name === 'Blind Panel')!.width).toBeCloseTo(24 - stile, 6);
+    // Top and bottom rails run the full width between the end stiles.
+    const rails = parts.filter((p) => p.category === 'faceFrameRail');
+    expect(rails.every((r) => Math.abs(r.length - (36 - 2 * stile)) < 1e-6)).toBe(true);
+  });
+
+  it('mirrors when the blind side is on the right', () => {
+    const { boxes } = blind('faceFrame', 'right');
+    const door = boxes.find((b) => b.role === 'door')!;
+    expect(door.pos[0]).toBeCloseTo(6, 3);
+    const panel = boxes.find((b) => b.label === 'Blind panel')!;
+    expect(panel.pos[0] - panel.size[0] / 2).toBeCloseTo(12, 6);
+  });
+
+  it('covers the blind side of a frameless one with a fixed panel', () => {
+    const { project, cab, boxes } = blind('frameless');
+    const door = boxes.find((b) => b.role === 'door')!;
+    expect(door.pos[0] - door.size[0] / 2).toBeGreaterThan(24);
+    const panel = boxes.find((b) => b.label === 'Blind panel')!;
+    expect(panel.pos[0] + panel.size[0] / 2).toBeLessThan(24);
+    const cut = generateCabinetParts(cab, project).parts.find((p) => p.name === 'Blind Panel')!;
+    expect(cut.width).toBeCloseTo(panel.size[0], 6);
   });
 });
 

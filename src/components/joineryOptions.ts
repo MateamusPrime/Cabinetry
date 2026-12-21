@@ -38,7 +38,7 @@ export function describeJoinery(spec: ConstructionSpec): string {
         ? 'applied back'
         : `${spec.backStyle} back`;
   const top = spec.baseTopStyle === 'stretchers' ? 'stretchers on bases' : 'full tops on bases';
-  const blocks = spec.cornerBlocks ? `, squaring blocks from a ${formatFrac(spec.cornerBlockSize)}" rip` : '';
+  const blocks = spec.cornerBlocks ? `, squaring blocks on bases from a ${formatFrac(spec.cornerBlockSize)}" rip` : '';
   return `${carcass}, ${back}, ${top}${blocks}`;
 }
 

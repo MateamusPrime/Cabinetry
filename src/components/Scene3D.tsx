@@ -162,30 +162,6 @@ function PolyPanel({ box, children }: { box: Box3D; children: React.ReactNode })
   );
 }
 
-/**
- * An upright panel whose outline is a polygon in the plane of the cabinet
- * front, extruded through its depth — a corner squaring block.
- */
-function FacePanel({ box, children }: { box: Box3D; children: React.ReactNode }) {
-  const geometry = useMemo(() => {
-    const shape = new THREE.Shape();
-    const pts = box.face!;
-    shape.moveTo(pts[0][0], pts[0][1]);
-    for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], pts[i][1]);
-    shape.closePath();
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: box.size[2], bevelEnabled: false });
-    geo.translate(0, 0, box.pos[2] - box.size[2] / 2);
-    geo.scale(S, S, S);
-    return geo;
-  }, [box.face, box.size, box.pos]);
-
-  return (
-    <mesh geometry={geometry} castShadow receiveShadow>
-      {children}
-    </mesh>
-  );
-}
-
 function CabinetMesh({
   cabinet,
   project,
@@ -229,13 +205,6 @@ function CabinetMesh({
 
         // Shaped panels (corner decks and shelves) extrude a polygon instead
         // of drawing a box, so the 45 degree face closes properly.
-        if (b.face) {
-          return (
-            <FacePanel key={b.key} box={b}>
-              {material}
-            </FacePanel>
-          );
-        }
         if (b.polygon) {
           return (
             <PolyPanel key={b.key} box={b}>

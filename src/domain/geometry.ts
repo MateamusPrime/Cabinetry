@@ -12,6 +12,7 @@ import type {
 } from './types';
 import { darken, materialThickness, speciesColor } from './materials';
 import {
+  blindFaceWidth,
   computeFaceLayout,
   cornerAdjacency,
   cornerFillerAllowance,
@@ -65,12 +66,6 @@ export interface Box3D {
    * `pos` still gives the vertical centre and `size[1]` the thickness.
    */
   polygon?: [number, number][];
-  /**
-   * Upright outline in cabinet-local XY (y measured from the floor). When set,
-   * the part is extruded front to back through `pos[2] ± size[2] / 2` — a
-   * squaring block standing in the corner under a stretcher.
-   */
-  face?: [number, number][];
 }
 
 /**
@@ -481,40 +476,48 @@ export function buildCabinetGeometry(
 
   // --- Corner squaring blocks --------------------------------------------
   /*
-   * Braces glued and screwed under each end of the front and rear stretchers
-   * (or the top), tight to the side — the way a shop squares a box face-on.
-   * Drawn in the plane of the cabinet front, ends cut at 45°, stopping short
-   * of the corner to leave the screw hole, and extruded the stock thickness.
+   * Braces laid flat across each top corner of a base cabinet: one behind each
+   * end of the front stretcher and one in front of each end of the rear
+   * stretcher, tight to the side and flush with the top so the counter sits on
+   * them. Seen from above they are a rip with both ends cut at 45°, stopping
+   * short of the corner to leave a hole for an install screw. Wall cabinets
+   * hang from their backs and take none.
    */
-  if (spec.cornerBlocks) {
+  if (spec.cornerBlocks && !isWall) {
     const { reach, gap } = cornerBlockShape(spec);
     const sw = Math.max(t, spec.stretcherWidth);
-    const onStretchers = !isWall && spec.baseTopStyle === 'stretchers';
-    // [z0, z1, underside it hangs from, label]. The front pair sits under the
-    // flat front stretcher, just behind its front edge's reach. The rear pair
-    // sits under the bottom edge of the rear stretcher, which stands on edge.
-    const rows: [number, number, number, string][] = [
-      [deckZ1 - sw, deckZ1 - sw + t, H - t, 'front'],
-      onStretchers ? [deckZ0, deckZ0 + t, H - sw, 'rear'] : [deckZ0 + sw - t, deckZ0 + sw, H - t, 'rear'],
-    ];
-    for (const [z0, z1, under, where] of rows) {
+    const onStretchers = spec.baseTopStyle === 'stretchers';
+    // [corner z, which way into the box, top of the block, label]. On
+    // stretchers the blocks sit level with them; under a full top they sit
+    // tight beneath it.
+    const top = onStretchers ? H : H - t;
+    const rows: [number, 1 | -1, string][] = onStretchers
+      ? [
+          [deckZ1 - sw, -1, 'front'],
+          [deckZ0 + t, 1, 'rear'],
+        ]
+      : [
+          [deckZ1, -1, 'front'],
+          [deckZ0, 1, 'rear'],
+        ];
+    for (const [zc, zdir, where] of rows) {
       for (const atLeft of [true, false]) {
         const x = atLeft ? leftInner : rightInner;
         const dir = atLeft ? 1 : -1;
-        const face: [number, number][] = [
-          [x + dir * gap, yBase + under],
-          [x + dir * reach, yBase + under],
-          [x, yBase + under - reach],
-          [x, yBase + under - gap],
+        const poly: [number, number][] = [
+          [x + dir * gap, zc],
+          [x + dir * reach, zc],
+          [x, zc + zdir * reach],
+          [x, zc + zdir * gap],
         ];
         out.push({
           key: `${cabinet.id}-block-${seq++}`,
           role: 'block',
-          pos: [x + (dir * reach) / 2, yBase + under - reach / 2, (z0 + z1) / 2],
-          size: [reach, reach, z1 - z0],
+          pos: [x + (dir * reach) / 2, yBase + top - t / 2, zc + (zdir * reach) / 2],
+          size: [reach, t, reach],
           color: grooveColor,
           label: `Corner block (${where} ${atLeft ? 'left' : 'right'})`,
-          face,
+          polygon: poly,
         });
       }
     }
@@ -697,6 +700,17 @@ export function buildCabinetGeometry(
     push('frame', fx0, fx0 + stile, kick, H, frameZ0, frameZ1, faceColor, 'Stile');
     push('frame', fx1 - stile, fx1, kick, H, frameZ0, frameZ1, faceColor, 'Stile');
 
+    /*
+     * A blind corner's frame still runs the full width, but only the end
+     * away from the corner opens. A mullion stands where the opening starts
+     * and a panel closes the frame over the blind part, so the door sits on
+     * the reachable side instead of floating in a full-width hole.
+     */
+    const blindW = blindFaceWidth(cabinet);
+    const blindRight = cabinet.blindSide === 'right';
+    const ox0 = blindW && !blindRight ? blindW + stile : fx0 + stile;
+    const ox1 = blindW && blindRight ? fx1 - blindW - stile : fx1 - stile;
+
     // Same as frameless: an apron takes the top of the face, so the frame
     // starts below it.
     const apronFF = cabinet.sink?.style === 'farmhouse' ? cabinet.sink.apronHeight : 0;
@@ -709,6 +723,7 @@ export function buildCabinetGeometry(
     let cursor = H - apronFF;
     push('frame', fx0 + stile, fx1 - stile, cursor - topRail, cursor, frameZ0, frameZ1, faceColor, 'Top rail');
     cursor -= topRail;
+    const openTop = cursor;
 
     layout.openings.forEach((op, i) => {
       const top = cursor;
@@ -716,8 +731,8 @@ export function buildCabinetGeometry(
       placed.push({
         top,
         bottom,
-        x0: fx0 + stile,
-        x1: fx1 - stile,
+        x0: ox0,
+        x1: ox1,
         kind: op.kind,
         frontWidth: op.frontWidth,
         frontHeight: op.frontHeight,
@@ -725,14 +740,30 @@ export function buildCabinetGeometry(
       });
       cursor = bottom;
       const isLast = i === layout.openings.length - 1;
-      push('frame', fx0 + stile, fx1 - stile, cursor - rail, cursor, frameZ0, frameZ1, faceColor, isLast ? 'Bottom rail' : 'Mid rail');
+      // The bottom rail runs the full width; mid rails only span the opening.
+      const rx0 = isLast ? fx0 + stile : ox0;
+      const rx1 = isLast ? fx1 - stile : ox1;
+      push('frame', rx0, rx1, cursor - rail, cursor, frameZ0, frameZ1, faceColor, isLast ? 'Bottom rail' : 'Mid rail');
       cursor -= rail;
     });
+
+    if (blindW > 0 && layout.openings.length > 0) {
+      const openBottom = cursor + rail;
+      const mx0 = blindRight ? ox1 : ox0 - stile;
+      push('frame', mx0, mx0 + stile, openBottom, openTop, frameZ0, frameZ1, faceColor, 'Blind mullion');
+      const px0 = blindRight ? ox1 + stile : fx0 + stile;
+      const px1 = blindRight ? fx1 - stile : ox0 - stile;
+      if (px1 > px0) {
+        // Set a little back from the frame face, like a panel let into it.
+        push('frame', px0, px1, openBottom, openTop, frameZ0 - 0.25, frameZ1 - 0.25, faceColor, 'Blind panel');
+      }
+    }
 
     if (cabinet.doorCount === 2 && inset) {
       const doorOp = placed.find((p) => p.kind === 'door');
       if (doorOp) {
-        push('frame', W / 2 - stile / 2, W / 2 + stile / 2, doorOp.bottom, doorOp.top, frameZ0, frameZ1, faceColor, 'Mullion');
+        const mid = (doorOp.x0 + doorOp.x1) / 2;
+        push('frame', mid - stile / 2, mid + stile / 2, doorOp.bottom, doorOp.top, frameZ0, frameZ1, faceColor, 'Mullion');
       }
     }
   } else {
@@ -766,6 +797,16 @@ export function buildCabinetGeometry(
         frontCount: op.frontCount,
       });
       cursor = bottom - spec.revealBetween;
+    }
+
+    // A fixed panel covers the blind part of the face, level with the fronts,
+    // so the box is not left open beside the door.
+    if (blind && placed.length > 0) {
+      const top = Math.max(...placed.map((p) => p.top));
+      const bottom = Math.min(...placed.map((p) => p.bottom));
+      const bx0 = cabinet.blindSide === 'right' ? faceX1 + spec.revealBetween - spec.revealEdge : spec.revealEdge;
+      const bx1 = cabinet.blindSide === 'right' ? W - spec.revealEdge : faceX0 - spec.revealBetween + spec.revealEdge;
+      if (bx1 > bx0) push('filler', bx0, bx1, bottom, top, boxDepth, boxDepth + faceThickness, faceColor, 'Blind panel');
     }
   }
 

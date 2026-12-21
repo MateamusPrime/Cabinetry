@@ -813,12 +813,24 @@ describe('corner geometry and clearance', () => {
     expect(rail.length).toBeLessThan(cab.width / 2);
   });
 
-  it('blind corner rails span only the reachable face', () => {
+  it('blind corner mid rails span only the reachable face; top and bottom run full width', () => {
     const p = makeProject();
     p.defaults.construction = 'faceFrame';
-    const cab = makeCabinet('base', p, { width: 48, corner: 'blind', blindWidth: 24, doorCount: 1 });
-    const rail = generateCabinetParts(cab, p).parts.find((x) => x.category === 'faceFrameRail')!;
-    expect(rail.length).toBeCloseTo(24 - 2 * p.defaults.frameStileWidth, 2);
+    const cab = makeCabinet('base', p, {
+      width: 48,
+      corner: 'blind',
+      blindWidth: 24,
+      doorCount: 1,
+      drawers: [{ id: 'd1', frontHeight: 6 }],
+    });
+    const rails = generateCabinetParts(cab, p).parts.filter((x) => x.category === 'faceFrameRail');
+    const s = p.defaults.frameStileWidth;
+    const mid = rails.filter((r) => /opening only/.test(r.notes ?? ''));
+    expect(mid.length).toBeGreaterThan(0);
+    for (const r of mid) expect(r.length).toBeCloseTo(24 - 2 * s, 2);
+    const full = rails.filter((r) => !/opening only/.test(r.notes ?? ''));
+    expect(full.reduce((n, r) => n + r.qty, 0)).toBe(2);
+    for (const r of full) expect(r.length).toBeCloseTo(48 - 2 * s, 2);
   });
 
   it('a plain cabinet still cuts rails to its full width', () => {
