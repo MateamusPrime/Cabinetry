@@ -1298,7 +1298,9 @@ function stackOver(p: Project, app: Appliance, cab: Cabinet): Cabinet {
     name: `Cabinet over ${app.name.split(' ')[0]}`,
     width: app.width,
     height,
-    depth: Math.max(12, Math.min(app.depth, 15)),
+    // Microwave makers cap the cabinet over the unit at 12-13" deep (deeper
+    // blocks the top vent), so stay at a standard 12" there.
+    depth: app.kind === 'microwave' ? 12 : Math.max(12, Math.min(app.depth, 15)),
     // Inherit the appliance's wall and position along it. Setting only
     // x/z left it unassigned, and re-flow then packed it at the origin
     // of the free-standing run — which looked like it had jumped walls.
