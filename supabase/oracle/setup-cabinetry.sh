@@ -154,18 +154,27 @@ echo "VITE_SUPABASE_URL=$(env_get SUPABASE_PUBLIC_URL || true)"
 echo "VITE_SUPABASE_ANON_KEY=$(env_get ANON_KEY || true)"
 
 say "Allowing sign-in links back to the Cabinetry site"
-AUTH_SERVICE=auth
-# A container outside compose (such as cabinetry-auth) has no service label;
-# keep the default name rather than printing an empty one.
-if [ -n "$AUTH" ]; then
-  FOUND=$(label "$AUTH" com.docker.compose.service || true)
-  [ -n "$FOUND" ] && AUTH_SERVICE=$FOUND
+# With Cabinetry's own sign-in service (setup-cabinetry-auth.sh), that service
+# already sends links back to the Cabinetry site, so the shared one needs
+# nothing.
+RUNNING=$("${DOCKER[@]}" ps --format '{{.Names}}')
+if printf '%s\n' "$RUNNING" | grep -qx cabinetry-auth; then
+  echo "Cabinetry has its own sign-in service (cabinetry-auth), which already"
+  echo "links back to the Cabinetry site. Nothing to change here."
+else
+  AUTH_SERVICE=auth
+  # A container outside compose (such as cabinetry-auth) has no service label;
+  # keep the default name rather than printing an empty one.
+  if [ -n "$AUTH" ]; then
+    FOUND=$(label "$AUTH" com.docker.compose.service || true)
+    [ -n "$FOUND" ] && AUTH_SERVICE=$FOUND
+  fi
+  echo "Sign-in emails link back to the address the app is opened from. Add the"
+  echo "Cabinetry site address to ADDITIONAL_REDIRECT_URLS (comma separated) in"
+  echo "$ENV and recreate the auth service, or the link will land on SITE_URL:"
+  echo
+  echo "  sudo nano $(printf '%q' "$ENV")"
+  printf '  sudo docker compose'
+  printf ' %q' "${COMPOSE_ARGS[@]}" up -d --no-deps "$AUTH_SERVICE"
+  echo
 fi
-echo "Sign-in emails link back to the address the app is opened from. Add the"
-echo "Cabinetry site address to ADDITIONAL_REDIRECT_URLS (comma separated) in"
-echo "$ENV and recreate the auth service, or the link will land on SITE_URL:"
-echo
-echo "  sudo nano $(printf '%q' "$ENV")"
-printf '  sudo docker compose'
-printf ' %q' "${COMPOSE_ARGS[@]}" up -d --no-deps "$AUTH_SERVICE"
-echo
