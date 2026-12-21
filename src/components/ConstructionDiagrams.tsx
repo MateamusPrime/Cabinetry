@@ -498,7 +498,7 @@ export function BaseTopDiagram({ style, stretcherWidth }: { style: Spec['baseTop
       title={style === 'stretchers' ? `Base cabinet top: front and rear stretchers ${fr(stretcherWidth)} wide` : 'Base cabinet top: full top panel'}
       caption={
         style === 'stretchers'
-          ? `Seen from above. Two ${fr(stretcherWidth)} strips tie the sides together; the countertop covers the rest and screws up through them.`
+          ? `Seen from above. The front ${fr(stretcherWidth)} stretcher lies flat; the rear one stands on edge against the back, so from above you see only its edge. The countertop screws up through them.`
           : 'Seen from above. A full panel closes the top. Stiffer, but it uses more sheet under a countertop.'
       }
     >
@@ -507,7 +507,8 @@ export function BaseTopDiagram({ style, stretcherWidth }: { style: Spec['baseTop
       <rect className="dg-back" x={x0} y={y0} width={x1 - x0} height={3} />
       {style === 'stretchers' ? (
         <>
-          <rect className="dg-hi" x={x0 + t} y={y0 + 3} width={x1 - x0 - 2 * t} height={sw} />
+          <rect className="dg-hi" x={x0 + t} y={y0 + 3} width={x1 - x0 - 2 * t} height={t / 2 + 1} />
+          <Note x={(x0 + x1) / 2} y={y0 + 18} anchor="middle">rear stretcher, on edge</Note>
           <rect className="dg-hi" x={x0 + t} y={y1 - sw} width={x1 - x0 - 2 * t} height={sw} />
           <Note x={(x0 + x1) / 2} y={(y0 + y1) / 2 + 3} anchor="middle">open</Note>
           <DimV y1={y1 - sw} y2={y1} x={x0 - 6} label={`stretcher ${fr(stretcherWidth)}`} left />

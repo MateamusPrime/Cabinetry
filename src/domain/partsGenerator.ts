@@ -988,7 +988,9 @@ export function generateCabinetParts(
       width: spec.stretcherWidth,
       qty: apronFront ? 1 : 2,
       grain: 'length',
-      notes: apronFront ? 'Rear only — the apron takes the front' : 'One at front, one at back',
+      notes: apronFront
+        ? 'Rear only, on edge against the back. The apron takes the front'
+        : 'Front one lies flat; rear one stands on edge against the back',
     });
   } else {
     add({
