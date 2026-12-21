@@ -8,8 +8,12 @@ import { ClientPicker } from './ClientPicker';
 import { ClientsPanel } from './ClientsPanel';
 
 /**
- * The job library. Every project is a job you can come back to, which is the
- * difference between a design toy and something you run a business on.
+ * The job library, as a page of its own. Every project is a job you can come
+ * back to, which is the difference between a design toy and something you run
+ * a business on.
+ *
+ * The list leads with the job you have open; picking a row shows that job's
+ * client, site and figures beside the list, with its actions in one place.
  */
 export function JobsPanel({ onClose }: { onClose: () => void }) {
   const project = useProject((s) => s.project);
@@ -32,6 +36,7 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<'jobs' | 'clients'>('jobs');
   const [jobQuery, setJobQuery] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
   // Storage can refuse a write — usually a full quota. Never fail silently
   // here: the whole point of the library is that saved work stays saved.
   const [error, setError] = useState<string | null>(null);
@@ -44,10 +49,15 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
 
   const refresh = () => setTick((t) => t + 1);
 
+  // The open job first, then the most recently saved.
   const shownJobs = useMemo(
-    () => jobs.filter((j) => matchesQuery(`${j.name} ${j.client} ${j.site}`, jobQuery)),
-    [jobs, jobQuery],
+    () =>
+      jobs
+        .filter((j) => matchesQuery(`${j.name} ${j.client} ${j.site}`, jobQuery))
+        .sort((a, b) => Number(b.id === project.id) - Number(a.id === project.id) || b.updatedAt.localeCompare(a.updatedAt)),
+    [jobs, jobQuery, project.id],
   );
+  const current = shownJobs.find((j) => j.id === picked) ?? shownJobs[0] ?? null;
   const jobCounts = useMemo(() => {
     const n: Record<string, number> = {};
     for (const j of jobs) if (j.clientId) n[j.clientId] = (n[j.clientId] ?? 0) + 1;
@@ -68,210 +78,247 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
     refresh();
   };
 
-  return (
-    <div className="modal-scrim" onClick={onClose}>
-      <div
-        className="card modal"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Jobs"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="between modal-head">
-          <h2>Jobs</h2>
-          <button className="ghost sm" onClick={onClose}>Close</button>
-        </div>
+  const open = (id: string) => {
+    const failed = openJob(id);
+    setError(failed);
+    refresh();
+    if (!failed) onClose();
+  };
 
-        <div className="segmented" role="group" aria-label="Show" style={{ marginBottom: 14 }}>
+  const exportOpen = () => {
+    const blob = new Blob([exportJson()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${project.name.replace(/\W+/g, '-')}.cabinetry.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="jobs-page">
+      <div className="jobs-head">
+        <button className="ghost sm back-link" onClick={onClose}>
+          ← Back to {project.name}
+        </button>
+        <h2>Jobs</h2>
+        <div className="segmented" role="group" aria-label="Show">
           <button aria-pressed={tab === 'jobs'} onClick={() => setTab('jobs')}>Jobs</button>
           <button aria-pressed={tab === 'clients'} onClick={() => setTab('clients')}>Clients</button>
         </div>
+      </div>
 
-        {error && <div className="alert bad">{error}</div>}
+      {error && <div className="alert bad">{error}</div>}
 
-        {tab === 'clients' && (
+      {tab === 'clients' && (
+        <div className="card">
           <ClientsPanel
             jobCounts={jobCounts}
             onStartJob={(c) => startJob(`${c.name || c.company} job`, c)}
           />
-        )}
-
-        {tab === 'jobs' && (
-          <>
-
-        <div className="alert info">
-          Open job: <strong>{project.name}</strong>
-          {project.client ? ` — ${project.client}` : ''}.{' '}
-          {syncing ? (
-            <>Changes save to your library and the cloud automatically.</>
-          ) : (
-            <>
-              Changes save to this browser automatically, but use <em>Save to library</em> to keep a copy you
-              can come back to.
-            </>
-          )}
         </div>
+      )}
 
-        <div className="row" style={{ marginBottom: 16 }}>
-          <button className="primary" onClick={saveCurrent}>Save open job to library</button>
-          <button
-            onClick={() => {
-              const blob = new Blob([exportJson()], { type: 'application/json' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a');
-              a.href = url;
-              a.download = `${project.name.replace(/\W+/g, '-')}.cabinetry.json`;
-              a.click();
-              URL.revokeObjectURL(url);
-            }}
-          >
-            Export open job to a file
-          </button>
-        </div>
-
-        <div className="section-title">Start a New Job</div>
-        <div className="row" style={{ alignItems: 'flex-end' }}>
-          <label className="field">
-            <span>Project name</span>
-            <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Miller Kitchen" />
-          </label>
-          <div className="field">
-            <span>Client</span>
-            <ClientPicker
-              name={newClient}
-              placeholder="Dave Miller"
-              onType={(v) => {
-                setNewClient(v);
-                setNewClientPick(null);
-              }}
-              onPick={(c) => {
-                setNewClient(c.name || c.company);
-                setNewClientPick(c);
-              }}
-            />
-          </div>
-          <div style={{ flex: '0 0 auto', paddingBottom: 10 }}>
-            <button
-              disabled={!newName.trim()}
-              onClick={() => {
-                if (!startJob(newName.trim(), newClientPick ?? newClient.trim())) return;
-                setNewName('');
-                setNewClient('');
-                setNewClientPick(null);
-              }}
-            >
-              Create
-            </button>
-          </div>
-        </div>
-        <div className="field-hint" style={{ marginBottom: 14 }}>
-          The job you have open is saved to the library first, so nothing is lost.
-          {newClientPick && ' The new job takes the saved client’s address as its job site.'}
-        </div>
-
-        <div className="section-title">Saved Jobs ({jobs.length})</div>
-        {jobs.length > 0 && (
-          <label className="field">
-            <span>Search jobs</span>
-            <input
-              type="search"
-              value={jobQuery}
-              placeholder="Job, client, street, city or ZIP"
-              onChange={(e) => setJobQuery(e.target.value)}
-            />
-          </label>
-        )}
-        {jobs.length > 0 && shownJobs.length === 0 && <div className="field-hint">No saved job matches that search.</div>}
-        {jobs.length === 0 && (
-          <div className="field-hint">
-            Nothing saved yet. Hit <em>Save open job to library</em> above and it will appear here.
-          </div>
-        )}
-
-        {shownJobs.length > 0 && (
-          <div className="scroll-x">
-            <table>
-              <thead>
-                <tr>
-                  <th>Job</th>
-                  <th>Client</th>
-                  <th className="num">Cabinets</th>
-                  <th className="num">Lin ft</th>
-                  <th className="num">Quote</th>
-                  <th>Saved</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {shownJobs.map((j) => (
-                  <tr key={j.id} style={j.id === project.id ? { background: 'var(--bg-4)' } : undefined}>
-                    <td>
-                      {j.name}
-                      {j.id === project.id && <span className="chip" style={{ marginLeft: 6 }}>open</span>}
-                    </td>
-                    <td className="dim-text">
-                      {j.client || '—'}
-                      {j.site && <div style={{ fontSize: 11 }}>{j.site}</div>}
-                    </td>
-                    <td className="num">{j.cabinetCount}</td>
-                    <td className="num">{j.linearFeet.toFixed(1)}</td>
-                    <td className="num">{j.clientTotal > 0 ? money(j.clientTotal) : '—'}</td>
-                    <td className="dim-text" style={{ fontSize: 11 }}>
-                      {new Date(j.updatedAt).toLocaleDateString()}
-                    </td>
-                    <td style={{ whiteSpace: 'nowrap' }}>
-                      <button
-                        className="sm"
-                        disabled={j.id === project.id}
+      {tab === 'jobs' && (
+        <div className="jobs-layout">
+          <section className="card jobs-list" aria-label="Saved jobs">
+            <div className="between" style={{ marginBottom: 10 }}>
+              <h3>Saved jobs ({jobs.length})</h3>
+              {jobs.length > 0 && (
+                <input
+                  type="search"
+                  className="jobs-search"
+                  aria-label="Search jobs"
+                  value={jobQuery}
+                  placeholder="Job, client, street, city or ZIP"
+                  onChange={(e) => setJobQuery(e.target.value)}
+                />
+              )}
+            </div>
+            {jobs.length > 0 && shownJobs.length === 0 && (
+              <div className="field-hint">No saved job matches that search.</div>
+            )}
+            {jobs.length === 0 && (
+              <div className="field-hint">
+                Nothing saved yet. Use <em>Save open job to library</em> and it will appear here.
+              </div>
+            )}
+            {shownJobs.length > 0 && (
+              <div className="scroll-x">
+                <table className="jobs-table">
+                  <thead>
+                    <tr>
+                      <th>Job</th>
+                      <th>Client</th>
+                      <th className="num">Cabinets</th>
+                      <th className="num">Lin ft</th>
+                      <th className="num">Quote</th>
+                      <th>Saved</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shownJobs.map((j) => (
+                      <tr
+                        key={j.id}
+                        className={j.id === current?.id ? 'picked' : undefined}
                         onClick={() => {
-                          const failed = openJob(j.id);
-                          setError(failed);
-                          refresh();
-                          if (!failed) onClose();
+                          setPicked(j.id);
+                          setConfirmDelete(null);
                         }}
                       >
-                        Open
-                      </button>{' '}
-                      <button
-                        className="sm ghost"
-                        onClick={() => {
-                          setError(duplicateJob(j.id));
-                          refresh();
-                        }}
-                      >
-                        Copy
-                      </button>{' '}
-                      {confirmDelete === j.id ? (
-                        <button
-                          className="sm danger"
-                          onClick={() => {
-                            setError(deleteJob(j.id));
-                            setConfirmDelete(null);
-                            refresh();
-                          }}
-                        >
-                          Really delete?
-                        </button>
-                      ) : (
-                        <button
-                          className="sm ghost"
-                          disabled={j.id === project.id}
-                          title={j.id === project.id ? 'Close this job before deleting it' : 'Delete'}
-                          onClick={() => setConfirmDelete(j.id)}
-                        >
-                          Delete
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                        <td>
+                          <button className="row-pick" onClick={() => setPicked(j.id)}>
+                            {j.name}
+                          </button>
+                          {j.id === project.id && <span className="chip" style={{ marginLeft: 6 }}>open</span>}
+                        </td>
+                        <td className="dim-text">
+                          {j.client || '—'}
+                          {j.site && <div style={{ fontSize: 12 }}>{j.site}</div>}
+                        </td>
+                        <td className="num">{j.cabinetCount}</td>
+                        <td className="num">{j.linearFeet.toFixed(1)}</td>
+                        <td className="num">{j.clientTotal > 0 ? money(j.clientTotal) : '—'}</td>
+                        <td className="dim-text">{new Date(j.updatedAt).toLocaleDateString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          <div className="jobs-side">
+            {current && (
+              <section className="card job-detail" aria-label="Selected job">
+                <div className="field-hint" style={{ margin: 0 }}>
+                  {current.id === project.id ? 'Open now' : 'Saved job'}
+                </div>
+                <h3 className="job-detail-name">{current.name}</h3>
+                <div className="dim-text">
+                  {[current.client, current.site].filter(Boolean).join(' · ') || 'No client yet'}
+                </div>
+                <div className="job-figures">
+                  <div>
+                    <b>{current.clientTotal > 0 ? money(current.clientTotal) : '—'}</b>
+                    <span>quote</span>
+                  </div>
+                  <div>
+                    <b>{current.cabinetCount}</b>
+                    <span>cabinets</span>
+                  </div>
+                  <div>
+                    <b>{current.linearFeet.toFixed(1)}</b>
+                    <span>lin ft</span>
+                  </div>
+                  <div>
+                    <b>{new Date(current.updatedAt).toLocaleDateString()}</b>
+                    <span>last saved</span>
+                  </div>
+                </div>
+                <div className="row job-actions">
+                  <button
+                    className="primary"
+                    disabled={current.id === project.id}
+                    title={current.id === project.id ? 'This job is already open' : undefined}
+                    onClick={() => open(current.id)}
+                  >
+                    Open
+                  </button>
+                  <button
+                    onClick={() => {
+                      setError(duplicateJob(current.id));
+                      refresh();
+                    }}
+                  >
+                    Copy
+                  </button>
+                  {confirmDelete === current.id ? (
+                    <button
+                      className="danger"
+                      onClick={() => {
+                        setError(deleteJob(current.id));
+                        setConfirmDelete(null);
+                        setPicked(null);
+                        refresh();
+                      }}
+                    >
+                      Really delete?
+                    </button>
+                  ) : (
+                    <button
+                      className="ghost"
+                      disabled={current.id === project.id}
+                      title={current.id === project.id ? 'Close this job before deleting it' : 'Delete'}
+                      onClick={() => setConfirmDelete(current.id)}
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
+
+            <section className="card" aria-label="Start a new job">
+              <h3>Start a new job</h3>
+              <label className="field">
+                <span>Project name</span>
+                <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Miller Kitchen" />
+              </label>
+              <div className="field">
+                <span>Client</span>
+                <ClientPicker
+                  name={newClient}
+                  placeholder="Dave Miller"
+                  onType={(v) => {
+                    setNewClient(v);
+                    setNewClientPick(null);
+                  }}
+                  onPick={(c) => {
+                    setNewClient(c.name || c.company);
+                    setNewClientPick(c);
+                  }}
+                />
+              </div>
+              <button
+                disabled={!newName.trim()}
+                onClick={() => {
+                  if (!startJob(newName.trim(), newClientPick ?? newClient.trim())) return;
+                  setNewName('');
+                  setNewClient('');
+                  setNewClientPick(null);
+                }}
+              >
+                Create
+              </button>
+              <div className="field-hint">
+                The job you have open is saved to the library first, so nothing is lost.
+                {newClientPick && ' The new job takes the saved client’s address as its job site.'}
+              </div>
+            </section>
+
+            <section className="card" aria-label="The open job">
+              <h3>{project.name}</h3>
+              <div className="field-hint" style={{ marginTop: 0 }}>
+                {syncing ? (
+                  <>Changes save to your library and the cloud automatically.</>
+                ) : (
+                  <>
+                    Changes save to this browser automatically, but use <em>Save to library</em> to keep a copy you
+                    can come back to.
+                  </>
+                )}
+              </div>
+              <div className="row">
+                <button onClick={saveCurrent}>Save open job to library</button>
+                <button className="ghost" onClick={exportOpen}>
+                  Export open job to a file
+                </button>
+              </div>
+            </section>
           </div>
-        )}
-          </>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useProject } from '../../store/useProject';
 import { SettingsView } from '../SettingsView';
 import { useRoute } from '../../store/route';
@@ -39,6 +39,11 @@ function setNum(label: string, value: string) {
   fireEvent.change(row(label).querySelector('input')!, { target: { value } });
 }
 
+/** Press the drawn choice whose name matches, in the named group of choices. */
+function pick(group: string, name: RegExp) {
+  fireEvent.click(within(screen.getByRole('group', { name: group })).getByRole('button', { name }));
+}
+
 function choose(label: string, value: string) {
   fireEvent.change(row(label).querySelector('select')!, { target: { value } });
 }
@@ -58,15 +63,15 @@ afterEach(() => {
 describe('SettingsView navigation', () => {
   it('opens on the project tab', () => {
     openSettings();
-    expect(screen.getByText('Project Details')).toBeTruthy();
+    expect(screen.getByText('Project details')).toBeTruthy();
   });
 
   it('moves between tabs', () => {
     openSettings();
     for (const [tab, heading] of [
-      ['Construction', 'Style'],
-      ['Materials & Prices', 'Sheet Goods'],
-      ['Labor & Rates', 'Rates'],
+      ['Construction', 'Box and doors'],
+      ['Materials and prices', 'Sheet Goods'],
+      ['Labor and rates', 'Rates'],
       ['Room', 'Room Shape'],
       ['Save / Load', 'Save & Load'],
     ] as const) {
@@ -115,15 +120,15 @@ describe('SettingsView construction defaults', () => {
 
   it('switches the default construction style', () => {
     openSettings('Construction');
-    const before = project().defaults.construction;
-    choose('Construction', before === 'frameless' ? 'faceFrame' : 'frameless');
-    expect(project().defaults.construction).not.toBe(before);
+    expect(project().defaults.construction).toBe('frameless');
+    pick('Construction and door mount', /^Face frame, inset/);
+    expect(project().defaults).toMatchObject({ construction: 'faceFrame', doorMount: 'inset' });
   });
 });
 
 describe('SettingsView materials and prices', () => {
   it('reprices a sheet, which moves the estimate', () => {
-    openSettings('Materials & Prices');
+    openSettings('Materials and prices');
 
     const sheet = project().materials.find((m) => m.kind === 'sheet')!;
     const cell = [...view.container.querySelectorAll('tr')].find((tr) =>
@@ -151,13 +156,13 @@ describe('SettingsView materials and prices', () => {
 
 describe('SettingsView labor', () => {
   it('changes the shop rate', () => {
-    openSettings('Labor & Rates');
+    openSettings('Labor and rates');
     setNum('Shop', '85');
     expect(project().labor.shopRatePerHour).toBe(85);
   });
 
   it('changes the build hours a base cabinet is costed at', () => {
-    openSettings('Labor & Rates');
+    openSettings('Labor and rates');
     setNum('Base', '4.5');
     expect(project().labor.hoursPerBaseCabinet).toBe(4.5);
   });
@@ -307,16 +312,15 @@ describe('SettingsView construction diagrams', () => {
   it('redraws the style drawing for the chosen construction and door mount', () => {
     openSettings('Construction');
     expect(title('style')).toMatch(/Frameless.*full overlay/);
-    choose('Construction', 'faceFrame');
-    choose('Door mount', 'inset');
+    pick('Construction and door mount', /^Face frame, inset/);
     expect(title('style')).toMatch(/Face frame.*inset/);
   });
 
   it('redraws the back and dado drawings from the joinery chosen', () => {
     openSettings('Construction');
-    choose('Back style', 'applied');
+    pick('Back style', /^Applied/);
     expect(title('backStyle')).toMatch(/applied/i);
-    choose('Deck, top & fixed shelves', 'dado');
+    pick('Deck, top and fixed shelves', /^Dado/);
     setDim('Dado depth', '3/8');
     expect(title('carcassJoinery')).toMatch(/3\/8" dado/);
   });
@@ -346,7 +350,7 @@ describe('SettingsView construction diagrams', () => {
 
 describe('Settings > Shop Standards', () => {
   it('has its own section with the save button', () => {
-    openSettings('Shop Standards');
+    openSettings('Shop standards');
     expect(screen.getByTestId('shop-standards')).toBeTruthy();
     expect(screen.getByText('Save this job’s settings as my standards')).toBeTruthy();
   });
@@ -361,7 +365,7 @@ describe('Settings > Construction door overlay', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Construction' }));
     fireEvent.click(screen.getByRole('button', { name: '3/8"' }));
     expect(project().defaults.overlay).toBe(3 / 8);
-    expect(screen.getByText('3/8" overlay')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Construction and door mount' })).getByRole('button', { name: /^Face frame, 3\/8" overlay/ }).getAttribute('aria-pressed')).toBe('true');
     setDim('Door overlay', '5/8');
     expect(project().defaults.overlay).toBe(5 / 8);
     expect(screen.getByText(/5\/8" overlay: the door laps 5\/8" onto the frame/)).toBeTruthy();

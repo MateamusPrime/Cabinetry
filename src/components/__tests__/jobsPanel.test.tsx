@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useProject } from '../../store/useProject';
 import { JobsPanel } from '../JobsPanel';
 
@@ -47,7 +47,7 @@ describe('JobsPanel', () => {
     render(<JobsPanel onClose={() => {}} />);
 
     expect(screen.getByText(/Nothing saved yet/)).toBeTruthy();
-    expect(screen.getByText('Saved Jobs (0)')).toBeTruthy();
+    expect(screen.getByText('Saved jobs (0)')).toBeTruthy();
   });
 
   it('files the open job and lists it with its measurements', () => {
@@ -71,9 +71,10 @@ describe('JobsPanel', () => {
 
     expect(jobRows(container)[0][0]).toContain('open');
     // You cannot open or delete the job you are already in.
-    const buttons = [...container.querySelectorAll('tbody button')] as HTMLButtonElement[];
-    expect(buttons.find((b) => b.textContent === 'Open')!.disabled).toBe(true);
-    expect(buttons.find((b) => b.textContent === 'Delete')!.disabled).toBe(true);
+    const pane = screen.getByRole('region', { name: 'Selected job' });
+    expect((within(pane).getByRole('button', { name: 'Open' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(pane).getByRole('button', { name: 'Delete' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(within(pane).getByText('Open now')).toBeTruthy();
   });
 
   it('will not create a job without a name', () => {
@@ -144,6 +145,33 @@ describe('JobsPanel', () => {
 
     expect(useProject.getState().project.id).toBe(idA);
     expect(useProject.getState().project.name).toBe('Job A');
+    expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('JobsPanel as a page', () => {
+  it('lists the open job first and shows the picked job beside the list', () => {
+    newJobNamed('Older', 'base-2door', 'wall-2door');
+    useProject.getState().saveJob();
+    newJobNamed('Current', 'base-2door');
+    useProject.getState().saveJob();
+    const { container } = render(<JobsPanel onClose={() => {}} />);
+
+    expect(jobRows(container).map((r) => r[0])).toEqual(['Currentopen', 'Older']);
+    const pane = () => screen.getByRole('region', { name: 'Selected job' });
+    expect(within(pane()).getByRole('heading', { name: 'Current' })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Older' }));
+    expect(within(pane()).getByRole('heading', { name: 'Older' })).toBeTruthy();
+    expect(within(pane()).getByText('2')).toBeTruthy();
+    expect((within(pane()).getByRole('button', { name: 'Open' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('goes back to the page it came from', () => {
+    newJobNamed('Somewhere');
+    const onClose = vi.fn();
+    render(<JobsPanel onClose={onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: '← Back to Somewhere' }));
     expect(onClose).toHaveBeenCalled();
   });
 });

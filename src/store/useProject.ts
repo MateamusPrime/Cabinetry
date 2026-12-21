@@ -132,7 +132,7 @@ function persist(p: Project) {
   }
 }
 
-export type ViewMode = 'design' | 'cutlist' | 'nesting' | 'estimate' | 'settings';
+export type ViewMode = 'design' | 'cutlist' | 'nesting' | 'estimate' | 'settings' | 'jobs';
 
 interface ProjectState {
   project: Project;

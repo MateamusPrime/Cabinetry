@@ -52,7 +52,11 @@ export default function App() {
   const selectedAppliance = useSelectedAppliance();
   const selectedBarTop = useSelectedBarTop();
   const selectedWindow = useSelectedWindow();
-  const [jobsOpen, setJobsOpen] = useState(false);
+  // Where the Jobs page goes back to: the page you opened it from.
+  const [backTo, setBackTo] = useState<ViewMode>('design');
+  useEffect(() => {
+    if (view !== 'jobs') setBackTo(view);
+  }, [view]);
 
   // Cloud sync, when this build has a server configured. A no-op otherwise.
   useEffect(() => useSync.getState().init(), []);
@@ -69,7 +73,6 @@ export default function App() {
 
   return (
     <div className="app">
-      {jobsOpen && <JobsPanel onClose={() => setJobsOpen(false)} />}
       <header className="topbar">
         <div className="brand">
           <BrandMark />
@@ -77,7 +80,11 @@ export default function App() {
         </div>
         <div className="job">
           <span className="job-name" title={project.name}>{project.name}</span>
-          <button className="sm" onClick={() => setJobsOpen(true)}>
+          <button
+            className={`sm${view === 'jobs' ? ' active' : ''}`}
+            aria-current={view === 'jobs' ? 'page' : undefined}
+            onClick={() => setView('jobs')}
+          >
             Jobs
           </button>
           <UndoRedo />
@@ -122,6 +129,14 @@ export default function App() {
             {view === 'nesting' && <NestingView />}
             {view === 'estimate' && <EstimateView />}
             {view === 'settings' && <SettingsView />}
+            {view === 'jobs' && (
+              <JobsPanel
+                onClose={() => {
+                  // Opening or starting a job already moved to 3D Design.
+                  if (useProject.getState().view === 'jobs') setView(backTo);
+                }}
+              />
+            )}
           </div>
         )}
 
