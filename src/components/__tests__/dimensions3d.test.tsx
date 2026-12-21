@@ -129,7 +129,9 @@ describe('Dimensions3D', () => {
     expect(measured(await draw())).toContainEqual(21);
 
     st.updateCabinet(a.id, { excluded: true });
-    const after = measured(await draw());
+    // The wall it stood on now reads as a gap, in the gap colour; what goes
+    // is its width figure.
+    const after = measured((await draw()).filter((l) => l.colour !== GAP_LINE));
     expect(after).not.toContainEqual(21);
     expect(after).toContainEqual(39);
   });
@@ -254,5 +256,16 @@ describe('Dimensions3D clearances', () => {
   it('says nothing when the cabinet sits straight on top', async () => {
     cooktopWithGapOf(0);
     expect(clearanceLine(await draw())).toBeUndefined();
+  });
+});
+
+describe('Dimensions3D gaps inside a run', () => {
+  it('measures empty wall between two wall cabinets, in the gap colour', async () => {
+    projectWith('wall-2door', 'wall-2door');
+    const st = useProject.getState();
+    const [, b] = project().cabinets;
+    st.updateCabinet(b.id, { pinned: true, along: (b.along ?? 0) + 6.5 });
+    const gaps = (await draw()).filter((l) => l.colour === GAP_LINE).map((l) => l.spans[0] / S);
+    expect(gaps.some((g) => Math.abs(g - 6.5) < 1e-6)).toBe(true);
   });
 });

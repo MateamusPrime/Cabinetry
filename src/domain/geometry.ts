@@ -1447,7 +1447,7 @@ function verticalExtent(item: Cabinet | Appliance): [number, number] {
  * fridge, a range. Anything standing against this wall takes up run length
  * whether or not it was assigned to this wall.
  */
-function spanAlongWall(
+export function spanAlongWall(
   item: Cabinet | Appliance,
   frame: WallFrame,
   wallLength: number,

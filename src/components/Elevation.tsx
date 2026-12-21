@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { Cabinet, Project } from '../domain/types';
 import { buildCabinetGeometry, footprint, roomCentre, runStatus, wallFrame } from '../domain/geometry';
+import { runGaps } from '../domain/runEdits';
 import { formatFrac } from '../domain/units';
 import { useProject } from '../store/useProject';
 
@@ -353,6 +354,32 @@ function RunDimensions({ project }: { project: Project }) {
             >
               {formatFrac(status.used)}"
             </text>
+
+            {/* Empty wall inside the base run, between two units. */}
+            {runGaps(project, wall.id, false)
+              .filter((g) => g.width >= 0.25)
+              .map((g) => {
+                const g0 = p(g.from);
+                const g1 = p(g.to);
+                const gm = p((g.from + g.to) / 2);
+                return (
+                  <g key={`ig-${g.from.toFixed(2)}`}>
+                    <line style={{ stroke: 'var(--draw-gap)' }} x1={g0.x} y1={g0.z} x2={g1.x} y2={g1.z} strokeWidth={1.2} />
+                    <text
+                      style={{ fill: 'var(--draw-gap)' }}
+                      x={gm.x}
+                      y={gm.z + 8}
+                      textAnchor="middle"
+                      fontSize={7}
+                      fontFamily="ui-monospace, monospace"
+                      fontWeight={700}
+                      transform={`rotate(${angle} ${gm.x} ${gm.z})`}
+                    >
+                      {formatFrac(g.width)}" gap
+                    </text>
+                  </g>
+                );
+              })}
 
             {status.remaining > 1 / 16 && (
               <>

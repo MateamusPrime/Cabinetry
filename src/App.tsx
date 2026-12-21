@@ -28,6 +28,7 @@ import { AccountMenu } from './components/AccountMenu';
 import { useSync } from './sync/useSync';
 import { ThemeToggle } from './components/ThemeToggle';
 import { UndoRedo } from './components/UndoRedo';
+import { AddPlacementPicker, presetFitsPlacement } from './components/RunTools';
 
 // Three.js is roughly three quarters of the bundle. Splitting it out keeps
 // the cut list and estimate views loading without the 3D engine.
@@ -143,7 +144,8 @@ export default function App() {
 
 function LeftPanel() {
   const project = useProject((s) => s.project);
-  const addCabinet = useProject((s) => s.addCabinet);
+  const addAtPlacement = useProject((s) => s.addAtPlacement);
+  const addPlacement = useProject((s) => s.addPlacement);
   const select = useProject((s) => s.select);
   const selectedId = useProject((s) => s.selectedCabinetId);
   const autoArrange = useProject((s) => s.autoArrange);
@@ -203,9 +205,20 @@ function LeftPanel() {
           </button>
         ))}
       </div>
+      <AddPlacementPicker />
       <div className="preset-list">
         {presets.map((p) => (
-          <button key={p.key} className="preset-btn" onClick={() => addCabinet(p.key)}>
+          <button
+            key={p.key}
+            className="preset-btn"
+            disabled={!presetFitsPlacement(p.key, addPlacement, selectedCabinet)}
+            title={
+              presetFitsPlacement(p.key, addPlacement, selectedCabinet)
+                ? undefined
+                : `Pick a ${selectedCabinet?.type === 'wall' ? 'wall' : 'base, tall or vanity'} cabinet to go in this run`
+            }
+            onClick={() => addAtPlacement(p.key)}
+          >
             {p.label}
             <small>{p.description}</small>
           </button>
