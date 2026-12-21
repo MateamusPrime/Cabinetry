@@ -867,3 +867,8 @@ button.preset-btn small { display: block; color: var(--text-3); font-size: 12px;
 .setting-diagram .dg-note { fill: var(--draw-ink-2); }
 .setting-diagram .dg-leader { stroke: var(--measure); stroke-width: 1; }
 .setting-diagram .dg-callout { fill: var(--draw-ink); font-weight: 600; }
+
+/* Shop standards: what the saved standards carry. */
+.standards-list { margin: 4px 0 6px; padding-left: 18px; columns: 2; column-gap: 24px; }
+.standards-list li { margin: 2px 0; break-inside: avoid; }
+@media (max-width: 560px) { .standards-list { columns: 1; } }

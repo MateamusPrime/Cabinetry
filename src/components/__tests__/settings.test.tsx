@@ -340,3 +340,11 @@ describe('SettingsView construction diagrams', () => {
     expect(title('cornerBlocks')).toMatch(/3 1\/2" rip.*3\/4" corner hole/);
   });
 });
+
+describe('Settings > Shop Standards', () => {
+  it('has its own section with the save button', () => {
+    openSettings('Shop Standards');
+    expect(screen.getByTestId('shop-standards')).toBeTruthy();
+    expect(screen.getByText('Save this job’s settings as my standards')).toBeTruthy();
+  });
+});

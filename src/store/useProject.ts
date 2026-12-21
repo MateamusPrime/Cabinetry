@@ -44,6 +44,8 @@ import {
   wallFrame,
 } from '../domain/geometry';
 import { readJobs, writeJobs } from './jobLibrary';
+import { currentStandards } from './shopStandards';
+import { applyStandards, makeProjectFrom } from '../domain/shopStandards';
 import { markPending } from '../sync/ledger';
 import { isSyncActive, onRemoteChange, onSignIn, requestSync } from '../sync/useSync';
 
@@ -241,6 +243,8 @@ interface ProjectState {
   update: (fn: (p: Project) => void) => void;
   setProject: (p: Project) => void;
   newProject: (name?: string) => void;
+  /** Put the saved shop standards into the open job. */
+  applyShopStandards: () => void;
 
   addCabinet: (presetKey: string) => void;
   duplicateCabinet: (id: string) => void;
@@ -378,9 +382,17 @@ export const useProject = create<ProjectState>((set, get) => {
       set({ project: p, selectedCabinetId: null });
     },
     newProject: (name = 'New Project') => {
-      const p = makeProject(name);
+      const p = makeProjectFrom(name, currentStandards());
       persist(p);
       set({ project: p, selectedCabinetId: null, view: 'design' });
+    },
+
+    applyShopStandards: () => {
+      const std = currentStandards();
+      if (!std) return;
+      commit((p) => {
+        Object.assign(p, applyStandards(p, std));
+      });
     },
 
     addCabinet: (presetKey) => {
@@ -1035,7 +1047,7 @@ export const useProject = create<ProjectState>((set, get) => {
     newJob: (name, client) => {
       const failed = get().saveJob();
       if (failed) return failed;
-      const p = makeProject(name || 'New Project');
+      const p = makeProjectFrom(name || 'New Project', currentStandards());
       p.client = client;
       persist(p);
       set({ project: p, selectedCabinetId: null, view: 'design' });

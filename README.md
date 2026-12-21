@@ -99,14 +99,16 @@ the browser.
 
 It needs a Supabase instance (hosted or self-hosted). Setting one up:
 
-1. Create the `cabinetry` schema and its `jobs` table with
-   `supabase/migrations/20261205000000_cabinetry_schema.sql`. It touches
+1. Create the `cabinetry` schema and its tables with the files in
+   `supabase/migrations/`, in name order: `jobs` for the job library and
+   `shop_standards` for each account's saved shop standards. They touch
    nothing outside that schema, so it can share an instance with another app.
    On a self-hosted docker setup, run `sudo bash supabase/oracle/setup-cabinetry.sh`
-   on the server: it applies the migration, adds `cabinetry` to the API's
+   on the server: it applies the migrations, adds `cabinetry` to the API's
    exposed schemas, and prints the two values below. It needs sudo because the
    Supabase `.env` (for example `/srv/supabase/.env`) is usually readable only
-   by root. On hosted Supabase, run the SQL in the SQL editor and add
+   by root. Running it again is safe, and is how a server set up earlier gets a
+   newer migration. On hosted Supabase, run the SQL in the SQL editor and add
    `cabinetry` under API settings, Exposed schemas.
 2. Add the address Cabinetry is served from to the instance's allowed redirect
    URLs, so the emailed link comes back to the app. Self-hosted, that is

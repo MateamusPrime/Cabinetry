@@ -1,5 +1,6 @@
 import type { SyncConfig } from './config';
 import type { OutgoingJob, RemoteJob } from './engine';
+import type { OutgoingStandards, RemoteStandards } from './standards';
 
 /**
  * The handful of Supabase calls sync needs, over plain fetch.
@@ -48,6 +49,7 @@ interface TokenResponse {
 /** Cabinetry's own schema, kept apart from anything else on the same server. */
 export const SCHEMA = 'cabinetry';
 export const JOBS_TABLE = 'jobs';
+export const STANDARDS_TABLE = 'shop_standards';
 
 export function createSupabase(cfg: SyncConfig, fetchImpl?: FetchLike) {
   const doFetch: FetchLike = fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
@@ -198,6 +200,21 @@ export function createSupabase(cfg: SyncConfig, fetchImpl?: FetchLike) {
         token: accessToken,
         headers: { 'Content-Profile': SCHEMA, Prefer: 'resolution=merge-duplicates,return=minimal' },
         body: JSON.stringify(rows),
+      }).then(() => undefined),
+
+    pullStandards: (accessToken: string) =>
+      call<RemoteStandards[]>(`/rest/v1/${STANDARDS_TABLE}?select=data,updated_at`, {
+        method: 'GET',
+        token: accessToken,
+        headers: { 'Accept-Profile': SCHEMA },
+      }),
+
+    pushStandards: (accessToken: string, row: OutgoingStandards) =>
+      call<unknown>(`/rest/v1/${STANDARDS_TABLE}?on_conflict=user_id`, {
+        method: 'POST',
+        token: accessToken,
+        headers: { 'Content-Profile': SCHEMA, Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(row),
       }).then(() => undefined),
   };
 }
