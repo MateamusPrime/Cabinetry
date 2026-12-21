@@ -46,6 +46,8 @@ export function describeDoorMount(construction: Construction, mount: DoorMount, 
 export const OVERLAY_PRESETS: { value: number; label: string }[] = [
   { value: 3 / 8, label: '3/8"' },
   { value: 1 / 2, label: '1/2"' },
+  { value: 5 / 8, label: '5/8"' },
+  { value: 3 / 4, label: '3/4"' },
   { value: 1 + 1 / 4, label: '1 1/4" (full)' },
 ];
 
