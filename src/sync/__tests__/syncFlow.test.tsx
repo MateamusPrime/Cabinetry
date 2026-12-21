@@ -257,6 +257,23 @@ describe('with a sync server', () => {
     expect(server.calls.find((c) => c.path === '/auth/v1/verify')!.body).toEqual({ type: 'email', token_hash: hash });
   });
 
+  it('lands a token-hash link on the page the email was asked from', async () => {
+    configure();
+    const server = fakeSupabase();
+    history.replaceState(null, '', '/cut-list');
+    useSync.getState().init({ fetch: server.fetch });
+    await useSync.getState().sendLink('matt@example.com');
+    resetSyncForTests();
+
+    const hash = server.linkTokenHash('matt@example.com');
+    history.replaceState(null, '', `/auth/confirm?token_hash=${hash}&type=email`);
+    useSync.getState().init({ fetch: server.fetch });
+    expect(location.pathname).toBe('/cut-list');
+    expect(location.search).toBe('');
+    await waitFor(() => expect(useSync.getState().email).toBe('matt@example.com'));
+    history.replaceState(null, '', '/');
+  });
+
   it('says so when a token-hash link has already been used', async () => {
     configure();
     const server = fakeSupabase();

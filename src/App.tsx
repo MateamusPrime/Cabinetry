@@ -29,6 +29,7 @@ import { useSync } from './sync/useSync';
 import { ThemeToggle } from './components/ThemeToggle';
 import { UndoRedo } from './components/UndoRedo';
 import { AddPlacementPicker, presetFitsPlacement } from './components/RunTools';
+import { startRouteSync, useRoute } from './store/route';
 
 // Three.js is roughly three quarters of the bundle. Splitting it out keeps
 // the cut list and estimate views loading without the 3D engine.
@@ -55,6 +56,8 @@ export default function App() {
 
   // Cloud sync, when this build has a server configured. A no-op otherwise.
   useEffect(() => useSync.getState().init(), []);
+  // After sync, which may tidy a sign-in link out of the address first.
+  useEffect(() => startRouteSync(), []);
 
   const est = useMemo(() => {
     try {
@@ -404,7 +407,8 @@ function DesignViewport() {
   const toggleWallHidden = useProject((s) => s.toggleWallHidden);
   const toggleBarTopHidden = useProject((s) => s.toggleBarTopHidden);
   const showAllWalls = useProject((s) => s.showAllWalls);
-  const [mode, setMode] = useState<'3d' | 'plan'>('3d');
+  const mode = useRoute((s) => s.mode);
+  const setMode = useRoute((s) => s.setMode);
 
   const autoArrange = useProject((s) => s.autoArrange);
   const collisions = useMemo(
@@ -584,7 +588,7 @@ function ProjectOverview({ onPick }: { onPick: (id: string) => void }) {
         </p>
         <div className="section-title">Before You Quote</div>
         <p className="muted">
-          Open <button className="sm ghost" onClick={() => setView('settings')}>Settings → Materials</button> and replace
+          Open <button className="sm ghost" onClick={() => { useRoute.getState().setSection('materials'); setView('settings'); }}>Settings → Materials</button> and replace
           the default prices with your supplier's. The defaults are realistic but they are not your numbers.
         </p>
       </div>

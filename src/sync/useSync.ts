@@ -8,6 +8,7 @@ import { onStandardsSaved, useShopStandards } from '../store/shopStandards';
 import { syncStandards } from './standards';
 import { onClientsSaved, useClients } from '../store/clients';
 import { queueAllClients, syncClients } from './clients';
+import { isAppPagePath, rememberSignInReturnPath, takeSignInReturnPath } from '../routePaths';
 import { createSupabase, NetworkError, SupabaseError, type Session, type SupabaseApi } from './supabase';
 
 /**
@@ -116,7 +117,11 @@ const TOKEN_HASH_TYPES = new Set(['email', 'magiclink', 'signup']);
 /** Where a sign-in link should land: this page, with no trailing slash. */
 export const CONFIRM_PATH = '/auth/confirm';
 export function signInReturnAddress(loc: Pick<Location, 'origin' | 'pathname'> = location): string {
-  const path = loc.pathname === CONFIRM_PATH ? '' : loc.pathname.replace(/\/+$/, '');
+  // A page of the app (/cut-list, /settings/…) asks for the site itself, the
+  // address the server already allows; the page is remembered on this device
+  // and the link goes back to it (rememberSignInReturnPath).
+  const path =
+    loc.pathname === CONFIRM_PATH || isAppPagePath(loc.pathname) ? '' : loc.pathname.replace(/\/+$/, '');
   return loc.origin + path;
 }
 
@@ -132,7 +137,9 @@ function takeTokenHashFromAddress(): { tokenHash: string; type: string } | null 
   const type = params.get('type') || 'email';
   for (const k of ['token_hash', 'type', 'next', 'redirect_to']) params.delete(k);
   const rest = params.toString();
-  const path = location.pathname === CONFIRM_PATH ? '/' : location.pathname;
+  // The emailed link always opens /auth/confirm; go back to the page the
+  // email was asked from.
+  const path = location.pathname === CONFIRM_PATH ? takeSignInReturnPath() : location.pathname;
   history.replaceState(null, '', path + (rest ? `?${rest}` : '') + location.hash);
   return { tokenHash, type };
 }
@@ -336,6 +343,7 @@ export const useSync = create<SyncState>((set, get) => {
       const addr = email.trim();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) return 'Enter a full email address.';
       try {
+        if (typeof location !== 'undefined') rememberSignInReturnPath(location.pathname);
         await api.sendSignInEmail(addr, signInReturnAddress(), captchaToken);
         set({ codeSentTo: addr, message: null });
         return null;
