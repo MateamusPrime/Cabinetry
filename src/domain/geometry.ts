@@ -10,7 +10,7 @@ import type {
   Wall,
   WindowOpening,
 } from './types';
-import { materialThickness, speciesColor } from './materials';
+import { darken, materialThickness, speciesColor } from './materials';
 import {
   computeFaceLayout,
   cornerAdjacency,
@@ -18,6 +18,7 @@ import {
   cornerFrameSetback,
   crownContext,
   frameOverhangs,
+  grooveSetout,
   specFor,
 } from './partsGenerator';
 import {
@@ -39,7 +40,11 @@ export type BoxRole =
   | 'drawerFront'
   | 'stretcher'
   | 'crown'
-  | 'filler';
+  | 'filler'
+  /** The housed end of a part sitting in a dado or rabbet, drawn darker. */
+  | 'groove'
+  /** A corner squaring block. */
+  | 'block';
 
 export interface Box3D {
   key: string;
@@ -432,6 +437,64 @@ export function buildCabinetGeometry(
     const by0 = isWall ? (joined ? t - spec.backJoineryDepth : 0) : kick;
     const by1 = isWall ? (joined ? H - t + spec.backJoineryDepth : H) : H;
     push('back', bx0, bx1, by0, by1, 0, bt, backColor, 'Back');
+  }
+
+  // --- Joinery ------------------------------------------------------------
+  /*
+   * Grooves are drawn as the housed end of whatever sits in them, in a darker
+   * shade of the box. They stand a hair proud of the side's front edge (and
+   * the rear and top edges for a back rabbet), which is where a groove shows
+   * on a real carcass: as a notch in the edge of the side. Everything else of
+   * them is buried inside the side, exactly as it would be.
+   */
+  const grooveColor = darken(boxColor, 0.45);
+  const PROUD = 0.03;
+  const leftInner = boxX0 + t;
+  const rightInner = boxX1 - t;
+  for (const g of grooveSetout(cabinet, spec, mats)) {
+    const d = Math.min(g.depth, t - 0.05);
+    const y0 = g.fromBottom;
+    const y1 = g.fromBottom + g.width;
+    push('groove', leftInner - d, leftInner, y0, y1, deckZ0, boxDepth + PROUD, grooveColor, `${g.label} dado`);
+    push('groove', rightInner, rightInner + d, y0, y1, deckZ0, boxDepth + PROUD, grooveColor, `${g.label} dado`);
+  }
+  if (spec.backStyle === 'rabbeted' || spec.backStyle === 'dadoed') {
+    const d = Math.min(spec.backJoineryDepth, t - 0.05);
+    const by0 = isWall ? t - d : kick;
+    const by1 = isWall ? H - t + d : H + PROUD;
+    const label = spec.backStyle === 'rabbeted' ? 'Back rabbet' : 'Back dado';
+    // A rabbet opens out the back of the side; a dado is closed behind.
+    const z0 = spec.backStyle === 'rabbeted' ? -PROUD : 0;
+    push('groove', leftInner - d, leftInner, by0, by1, z0, bt, grooveColor, label);
+    push('groove', rightInner, rightInner + d, by0, by1, z0, bt, grooveColor, label);
+  }
+
+  // --- Corner squaring blocks --------------------------------------------
+  if (spec.cornerBlocks) {
+    const size = Math.max(1, spec.cornerBlockSize ?? 3);
+    const za = deckZ0;
+    const block = (y0: number, atLeft: boolean, label: string) => {
+      const x = atLeft ? leftInner : rightInner;
+      const dir = atLeft ? 1 : -1;
+      const poly: [number, number][] = [
+        [x, za],
+        [x + dir * size, za],
+        [x, za + size],
+      ];
+      out.push({
+        key: `${cabinet.id}-block-${seq++}`,
+        role: 'block',
+        pos: [x + (dir * size) / 2, yBase + y0 + t / 2, za + size / 2],
+        size: [size, t, size],
+        color: grooveColor,
+        label,
+        polygon: poly,
+      });
+    };
+    for (const atLeft of [true, false]) {
+      block(kick + t, atLeft, 'Corner block (deck)');
+      block(H - 2 * t, atLeft, 'Corner block (top)');
+    }
   }
 
   // --- Finished back and applied end panels -------------------------------
@@ -1881,3 +1944,4 @@ export function findCollisions(cabinets: Cabinet[], appliances: Appliance[] = []
   }
   return hits;
 }
+

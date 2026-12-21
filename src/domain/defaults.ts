@@ -64,6 +64,10 @@ export const DEFAULT_CONSTRUCTION: ConstructionSpec = {
   baseTopStyle: 'stretchers',
   stretcherWidth: 4,
 
+  // A rabbeted back squares the default box, so blocks start off.
+  cornerBlocks: false,
+  cornerBlockSize: 3,
+
   toeKickHeight: 4.5,
   toeKickDepth: 3,
   toeKickFinish: 'box',
