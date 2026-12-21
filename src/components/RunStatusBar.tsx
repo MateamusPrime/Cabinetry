@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useProject } from '../store/useProject';
 import { runStatus } from '../domain/geometry';
 import { formatFrac } from '../domain/units';
+import { WallElevationView } from './WallElevationView';
 
 /**
  * Live read-out of how a wall's run adds up, with the three ways a shop
@@ -90,14 +91,12 @@ export function RunStatusBar({ wallId }: { wallId: string }) {
     [project, wallId],
   );
 
-  if (rows.length === 0) return null;
-
   return (
     <div style={{ marginTop: 8 }}>
+      <WallElevationView wallId={wallId} />
       {rows.map(({ upper, status }) => {
         const key = upper ? 'upper' : 'lower';
         const filled = status.used + status.applianceUsed;
-        const pct = status.usable > 0 ? Math.min(1, filled / status.usable) : 0;
         const over = filled > status.usable + 1 / 16;
         const blocked = status.wallLength - status.usable;
 
@@ -125,25 +124,6 @@ export function RunStatusBar({ wallId }: { wallId: string }) {
                 {status.cabinetCount} unit{status.cabinetCount === 1 ? '' : 's'}
                 {status.applianceCount > 0 && ` + ${status.applianceCount} appl`} {openRun === key ? '▾' : '▸'}
               </button>
-            </div>
-
-            {/* Fill bar: how much of the wall the run covers. */}
-            <div
-              style={{
-                height: 6,
-                borderRadius: 3,
-                background: 'var(--bg-4)',
-                overflow: 'hidden',
-                marginBottom: 6,
-              }}
-            >
-              <div
-                style={{
-                  width: `${pct * 100}%`,
-                  height: '100%',
-                  background: over ? 'var(--bad)' : status.full ? 'var(--good)' : 'var(--measure)',
-                }}
-              />
             </div>
 
             <table style={{ fontSize: 11 }}>
