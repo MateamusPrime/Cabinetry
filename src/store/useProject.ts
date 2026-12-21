@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import type {
   Appliance,
-  ApplianceKind,
   BarTop,
   Cabinet,
   ConstructionSpec,
@@ -20,9 +19,7 @@ import type {
 } from '../domain/types';
 import {
   APPLIANCE_PRESETS,
-  bridgeBottomForMicrowave,
   CABINET_PRESETS,
-  DEFAULT_WALL_TOP,
   fitDrawerHeights,
   makeAppliance,
   makeBarTop,
@@ -40,13 +37,13 @@ import type { Client } from '../domain/clients';
 import { computeEstimate } from '../domain/estimate';
 import {
   applyWallPlacements,
-  overlapsInPlan,
   projectOntoWall,
   roomCentre,
   runStatus,
   wallFrame,
 } from '../domain/geometry';
 import { cabinetNeighbours, runProblems } from '../domain/runEdits';
+import { HANGS_UNDER_CABINET, looksLikeProject, migrateProject, stackOver } from '../domain/jobOps';
 import { readJobs, writeJobs } from './jobLibrary';
 import { currentStandards } from './shopStandards';
 import { applyStandards, makeProjectFrom } from '../domain/shopStandards';
@@ -56,152 +53,11 @@ import { isSyncActive, onRemoteChange, onSignIn, requestSync } from '../sync/use
 /** Cabinet widths land on a sixteenth — finer than that is not cuttable. */
 const snap16 = (n: number) => Math.round(n * 16) / 16;
 
-/** Appliances that mount to the underside of a cabinet rather than the floor. */
-const HANGS_UNDER_CABINET = new Set<ApplianceKind>(['microwave', 'hood']);
+// Kept importable from the store, where the app and its tests have always
+// found them. The code itself lives in domain/jobOps.
+export { looksLikeProject, migrateProject };
 
 const STORAGE_KEY = 'cabinetry.project.v1';
-
-/**
- * Bring a project saved by an older build up to the current shape.
- *
- * Projects are real work — a job saved last month must still open after the
- * app gains features. Anything missing is filled from current defaults rather
- * than throwing the file away.
- */
-export function migrateProject(input: Project): Project {
-  const fresh = makeProject(input.name || 'Project');
-  const p: Project = {
-    ...input,
-    appliances: input.appliances ?? [],
-    barTops: input.barTops ?? [],
-    // Drop any opening whose wall has since been deleted, or it would be
-    // unreachable in the editor and invisible in the drawing.
-    windows: (input.windows ?? []).filter((win) =>
-      (input.room?.walls ?? []).some((w) => w.id === win.wallId),
-    ),
-    extras: input.extras ?? [],
-    crown: { ...fresh.crown, ...(input.crown ?? {}) },
-    lightRail: { ...fresh.lightRail, ...(input.lightRail ?? {}) },
-    view: { ...fresh.view, ...(input.view ?? {}) },
-    // Spreading fresh first backfills any spec field a saved project predates,
-    // so a new setting arrives at its default rather than undefined.
-    defaults: { ...fresh.defaults, ...(input.defaults ?? {}) },
-    labor: { ...fresh.labor, ...(input.labor ?? {}) },
-    pricing: { ...fresh.pricing, ...(input.pricing ?? {}) },
-    room: input.room?.walls ? input.room : fresh.room,
-    finishes: input.finishes?.length ? input.finishes : fresh.finishes,
-    // Drawer bottoms used to be fixed at 1/4" Baltic Birch in the generator,
-    // so an older project has no stored choice. Keep what it was building.
-    defaultDrawerBottomMaterialId: input.defaultDrawerBottomMaterialId ?? 'bb-14',
-    ...migrateAddress(input),
-  };
-
-  // Hardware and materials gained entries (corner gear, for instance). Add any
-  // the saved file predates without disturbing prices the user has edited.
-  const haveHw = new Set(p.hardware?.map((h) => h.id) ?? []);
-  p.hardware = [...(p.hardware ?? []), ...fresh.hardware.filter((h) => !haveHw.has(h.id))];
-  const haveMat = new Set(p.materials?.map((m) => m.id) ?? []);
-  p.materials = [...(p.materials ?? []), ...fresh.materials.filter((m) => !haveMat.has(m.id))];
-
-  /*
-   * Squaring block size used to mean the leg of a solid triangle (default 3").
-   * It now means the width of the rip the braces are cut from, and the corner
-   * hole arrived with that change. A job saved in between carries the old 3"
-   * default, which as a rip width is not what anyone chose, so it takes the
-   * new default instead. Anything else someone typed is kept.
-   */
-  if (input.defaults && input.defaults.cornerBlockGap === undefined && input.defaults.cornerBlockSize === 3) {
-    p.defaults.cornerBlockSize = fresh.defaults.cornerBlockSize;
-  }
-
-  p.cabinets = (p.cabinets ?? []).map((c) => ({
-    ...c,
-    corner: c.corner ?? 'none',
-    // A farmhouse apron and a false front want the same piece of face, so an
-    // older project that has both loses the false front.
-    drawers: (c.drawers ?? []).filter((d) => !(c.sink?.style === 'farmhouse' && d.falseFront)),
-    hingeSide: c.hingeSide ?? 'right',
-    joinery:
-      c.joinery && c.joinery.cornerBlockGap === undefined && c.joinery.cornerBlockSize === 3
-        ? { ...c.joinery, cornerBlockSize: fresh.defaults.cornerBlockSize }
-        : c.joinery,
-  }));
-
-  /*
-   * Sinks used to be appliances standing on the floor, which fought the run
-   * packing and the gap maths. Move any into the cabinet they sit over so
-   * they behave like the fixture they are.
-   */
-  const sinkAppliances = (p.appliances ?? []).filter((a) => a.kind === 'sink');
-  if (sinkAppliances.length) {
-    for (const s of sinkAppliances) {
-      const host = p.cabinets.find(
-        (c) => c.type !== 'wall' && !c.excluded && overlapsInPlan(c, s),
-      );
-      if (!host || host.sink) continue;
-      const farmhouse = /farm|apron/i.test(s.name);
-      host.sink = {
-        style: farmhouse ? 'farmhouse' : 'undermount',
-        width: Math.min(s.width, host.width - 2),
-        frontToBack: Math.max(12, s.depth),
-        bowlDepth: Math.max(6, s.height),
-        apronHeight: 10,
-        faucet: true,
-      };
-    }
-    p.appliances = p.appliances.filter((a) => a.kind !== 'sink');
-  }
-
-  /*
-   * Appliances used to sit at fixed coordinates, which meant a cabinet
-   * resized before one would leapfrog it instead of pushing it along. Attach
-   * any that stand against a wall to that wall's run.
-   */
-  if (p.room?.walls?.length && p.appliances?.length) {
-    const centre = roomCentre(p.room);
-    for (const a of p.appliances) {
-      if (a.wallId) continue;
-      let best: { wallId: string; along: number; dist: number } | null = null;
-      for (const w of p.room.walls) {
-        const frame = wallFrame(w, centre);
-        const { along, offset } = projectOntoWall(frame, a.x, a.z);
-        if (along < -a.width || along > frame.length) continue;
-        if (!best || Math.abs(offset) < best.dist) {
-          best = { wallId: w.id, along, dist: Math.abs(offset) };
-        }
-      }
-      if (best && best.dist < Math.max(a.depth, 18)) {
-        a.wallId = best.wallId;
-        a.along = Math.max(0, best.along);
-      }
-    }
-  }
-
-  // Projects saved before runs were wall-aware laid everything along one axis.
-  // Attach those to the first wall at their existing offset so the layout is
-  // unchanged on screen but now behaves like a proper run.
-  const firstWall = p.room.walls[0];
-  if (firstWall) {
-    for (const c of p.cabinets) {
-      if (c.wallId === undefined && c.rotation === 0 && Math.abs(c.z) < 0.01) {
-        c.wallId = firstWall.id;
-        c.along = c.x;
-      }
-    }
-  }
-  applyWallPlacements(p);
-
-  return p;
-}
-
-/**
- * True when a blob looks like a project worth migrating. Only the cabinet
- * list is required — settings, prices and catalogues are all backfilled, so
- * demanding them here would silently discard a perfectly good file.
- */
-export function looksLikeProject(v: unknown): v is Project {
-  return !!v && typeof v === 'object' && Array.isArray((v as Project).cabinets);
-}
 
 function loadProject(): Project {
   try {
@@ -1439,68 +1295,6 @@ onRemoteChange((ids) => {
  * it. Order comes from each member's current distance along the wall, which
  * keeps what you see on screen and what gets packed in step.
  */
-/**
- * The range or cooktop an appliance hangs over, if any. Highest first, so a
- * cooktop set in a counter wins over anything below it.
- */
-function cookingUnder(p: Project, app: Appliance): Appliance | undefined {
-  return (p.appliances ?? [])
-    .filter((a) => a.id !== app.id && (a.kind === 'range' || a.kind === 'cooktop') && overlapsInPlan(a, app))
-    .sort((a, b) => b.mountHeight + b.height - (a.mountHeight + a.height))[0];
-}
-
-/**
- * Put `cab` directly on top of an appliance: same wall and spot, bottom on the
- * appliance's top, filling up to the line the wall run tops out on.
- *
- * An over-range microwave is hung where makers call for first, with its top
- * 30" over the range (66" over a 36" one), because that top is the cabinet's
- * underside. Both can still be moved by hand afterwards and move together.
- */
-function stackOver(p: Project, app: Appliance, cab: Cabinet): Cabinet {
-  if (app.kind === 'microwave') {
-    const cook = cookingUnder(p, app);
-    // Only a unit hanging over the burners; a microwave drawer is left alone.
-    if (cook && app.mountHeight > cook.mountHeight + cook.height) {
-      app.mountHeight = Math.max(0, bridgeBottomForMicrowave(cook.mountHeight + cook.height) - app.height);
-    }
-  }
-
-  const bottom = app.mountHeight + app.height;
-  // Fill from the top of the appliance up to the line the wall run tops
-  // out on, so the fronts stay flush across the whole run. Never run past
-  // the ceiling, whatever the run says.
-  const run = p.cabinets.filter((c) => c.type === 'wall' && !c.excluded && c.id !== cab.id);
-  const runTop = run.length
-    ? Math.max(...run.map((c) => (c.mountHeight ?? 54) + c.height))
-    : DEFAULT_WALL_TOP;
-  const ceiling = p.room.ceilingHeight || 96;
-  const height = Math.max(6, Math.round((Math.min(runTop, ceiling) - bottom) * 16) / 16);
-
-  Object.assign(cab, {
-    name: `Cabinet over ${app.name.split(' ')[0]}`,
-    width: app.width,
-    height,
-    // Microwave makers cap the cabinet over the unit at 12-13" deep (deeper
-    // blocks the top vent), so stay at a standard 12" there.
-    depth: app.kind === 'microwave' ? 12 : Math.max(12, Math.min(app.depth, 15)),
-    // Inherit the appliance's wall and position along it. Setting only
-    // x/z left it unassigned, and re-flow then packed it at the origin
-    // of the free-standing run — which looked like it had jumped walls.
-    wallId: app.wallId,
-    along: app.along,
-    x: app.x,
-    z: app.z,
-    rotation: app.rotation,
-    mountHeight: bottom,
-    // Rides on the appliance, so it follows wherever that ends up.
-    overAppliance: app.id,
-    notes: `Sits on the ${app.name}. Verify the appliance's required clearance above.`,
-  });
-  p.cabinets.push(cab);
-  applyWallPlacements(p);
-  return cab;
-}
 
 function reflowRuns(p: Project) {
   interface Member {
