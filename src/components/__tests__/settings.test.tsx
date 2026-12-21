@@ -371,3 +371,15 @@ describe('Settings > Construction door overlay', () => {
     expect(screen.getByText(/5\/8" overlay: the door laps 5\/8" onto the frame/)).toBeTruthy();
   });
 });
+
+describe('Settings > Construction drawn choices', () => {
+  it('draws the box parts on every choice, not only the door', () => {
+    openSettings('Construction');
+    for (const group of view.container.querySelectorAll('.choice-tiles')) {
+      for (const rect of group.querySelectorAll('rect')) {
+        expect(Number(rect.getAttribute('width'))).toBeGreaterThan(0);
+        expect(Number(rect.getAttribute('height'))).toBeGreaterThan(0);
+      }
+    }
+  });
+});

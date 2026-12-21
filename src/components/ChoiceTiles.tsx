@@ -48,7 +48,9 @@ export function ChoiceTiles<T extends string>({
 
 /* ---------- the drawings, seen from above or in section ---------- */
 
-const Box = (p: { x: number; y: number; w: number; h: number }) => <rect className="ct-wood" {...p} />;
+const Box = (p: { x: number; y: number; w: number; h: number }) => (
+  <rect className="ct-wood" x={p.x} y={p.y} width={p.w} height={p.h} />
+);
 const Part = (p: { x: number; y: number; w: number; h: number; on?: boolean }) => (
   <rect className={p.on ? 'ct-part on' : 'ct-part'} x={p.x} y={p.y} width={p.w} height={p.h} />
 );
