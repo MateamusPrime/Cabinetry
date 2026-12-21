@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { makeCabinet, makeProject } from '../defaults';
-import { generateCabinetParts, generateProjectParts, grooveSetout, hasOwnJoinery, joineryFrom, specFor } from '../partsGenerator';
+import { cornerBlockShape, generateCabinetParts, generateProjectParts, grooveSetout, hasOwnJoinery, joineryFrom, specFor } from '../partsGenerator';
 import { buildCabinetGeometry } from '../geometry';
 import { computeEstimate } from '../estimate';
 import { materialThickness } from '../materials';
@@ -77,14 +77,20 @@ describe('corner squaring blocks', () => {
     expect(generateCabinetParts(cab, project).parts.some((p) => p.category === 'cornerBlock')).toBe(false);
   });
 
-  it('cut two squares, split into four blocks, when on for the job', () => {
+  it('cut four braces from a rip, ends at 45° and short of the corner, when on for the job', () => {
     const { project, cab } = setup();
     project.defaults.cornerBlocks = true;
-    project.defaults.cornerBlockSize = 3.5;
+    project.defaults.cornerBlockSize = 4;
+    project.defaults.cornerBlockGap = 1;
     const blocks = generateCabinetParts(cab, project).parts.filter((p) => p.category === 'cornerBlock');
     expect(blocks).toHaveLength(1);
-    expect(blocks[0]).toMatchObject({ length: 3.5, width: 3.5, qty: 2, materialId: cab.boxMaterialId });
-    expect(blocks[0].notes).toMatch(/4 blocks/);
+    // Long edge = (gap + rip * sqrt2) * sqrt2 = 2 * rip + gap * sqrt2.
+    expect(blocks[0].length).toBeCloseTo(8 + Math.SQRT2, 1);
+    expect(blocks[0]).toMatchObject({ width: 4, qty: 4, materialId: cab.boxMaterialId });
+    expect(blocks[0].notes).toMatch(/screw hole/);
+    expect(blocks[0].notes).toMatch(/stretchers/);
+    const shape = cornerBlockShape(specFor(cab, project.defaults));
+    expect(shape.reach - shape.gap).toBeCloseTo(4 * Math.SQRT2, 6);
   });
 
   it('can be turned on for one cabinet only', () => {
@@ -100,11 +106,23 @@ describe('corner squaring blocks', () => {
     expect(generateCabinetParts(cab, project).parts.some((p) => p.category === 'cornerBlock')).toBe(false);
   });
 
-  it('are drawn as four triangles in the rear corners', () => {
+  it('are drawn as four upright braces under the stretchers, leaving the corner open', () => {
     const { project, cab } = setup({ joinery: { cornerBlocks: true } });
+    const spec = specFor(cab, project.defaults);
+    const t = materialThickness(project.materials, cab.boxMaterialId);
     const blocks = buildCabinetGeometry(cab, project).filter((b) => b.role === 'block');
     expect(blocks).toHaveLength(4);
-    for (const b of blocks) expect(b.polygon).toHaveLength(3);
+    for (const b of blocks) {
+      expect(b.face).toHaveLength(4);
+      // Its top edge sits on the underside of the stretcher...
+      const top = Math.max(...b.face!.map((p) => p[1]));
+      expect(top).toBeCloseTo(cab.height - t, 6);
+      // ...and no point of it touches the inside corner itself.
+      const xs = b.face!.map((p) => p[0]);
+      const sideX = xs.find((x, i) => xs.indexOf(x) !== i)!;
+      expect(b.face!.some((p) => p[0] === sideX && Math.abs(p[1] - top) < 1e-9)).toBe(false);
+    }
+    expect(spec.cornerBlockGap).toBe(1);
   });
 });
 
@@ -149,6 +167,7 @@ describe('older saved jobs', () => {
     const old = JSON.parse(JSON.stringify(project));
     delete old.defaults.cornerBlocks;
     delete old.defaults.cornerBlockSize;
+    delete old.defaults.cornerBlockGap;
     const migrated = migrateProject(old);
     expect(migrated.defaults.cornerBlocks).toBe(false);
     expect(migrated.cabinets[0].joinery).toBeUndefined();

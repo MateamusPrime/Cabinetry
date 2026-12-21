@@ -66,7 +66,10 @@ export const DEFAULT_CONSTRUCTION: ConstructionSpec = {
 
   // A rabbeted back squares the default box, so blocks start off.
   cornerBlocks: false,
-  cornerBlockSize: 3,
+  // Cut from a 4" rip of the box stock, stopping 1" short of the corner
+  // so there is a hole for an install screw.
+  cornerBlockSize: 4,
+  cornerBlockGap: 1,
 
   toeKickHeight: 4.5,
   toeKickDepth: 3,

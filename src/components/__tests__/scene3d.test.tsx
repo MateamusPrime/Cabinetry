@@ -147,6 +147,13 @@ describe('Scene3D', () => {
     expect(mount().canvas).toBeTruthy();
   });
 
+  it('draws dado grooves and corner squaring blocks', () => {
+    const st = setup();
+    st.addCabinet('base-2door');
+    st.updateDefaults({ carcassJoinery: 'dado', cornerBlocks: true });
+    expect(mount().canvas).toBeTruthy();
+  });
+
   it('redraws with the doors and dimensions turned off', () => {
     const st = setup();
     st.addCabinet('base-2door');

@@ -17,6 +17,7 @@ import {
   cornerFillerAllowance,
   cornerFrameSetback,
   crownContext,
+  cornerBlockShape,
   frameOverhangs,
   grooveSetout,
   specFor,
@@ -63,6 +64,12 @@ export interface Box3D {
    * `pos` still gives the vertical centre and `size[1]` the thickness.
    */
   polygon?: [number, number][];
+  /**
+   * Upright outline in cabinet-local XY (y measured from the floor). When set,
+   * the part is extruded front to back through `pos[2] ± size[2] / 2` — a
+   * squaring block standing in the corner under a stretcher.
+   */
+  face?: [number, number][];
 }
 
 /**
@@ -470,30 +477,41 @@ export function buildCabinetGeometry(
   }
 
   // --- Corner squaring blocks --------------------------------------------
+  /*
+   * Braces glued and screwed under each end of the front and rear stretchers
+   * (or the top), tight to the side — the way a shop squares a box face-on.
+   * Drawn in the plane of the cabinet front, ends cut at 45°, stopping short
+   * of the corner to leave the screw hole, and extruded the stock thickness.
+   */
   if (spec.cornerBlocks) {
-    const size = Math.max(1, spec.cornerBlockSize ?? 3);
-    const za = deckZ0;
-    const block = (y0: number, atLeft: boolean, label: string) => {
-      const x = atLeft ? leftInner : rightInner;
-      const dir = atLeft ? 1 : -1;
-      const poly: [number, number][] = [
-        [x, za],
-        [x + dir * size, za],
-        [x, za + size],
-      ];
-      out.push({
-        key: `${cabinet.id}-block-${seq++}`,
-        role: 'block',
-        pos: [x + (dir * size) / 2, yBase + y0 + t / 2, za + size / 2],
-        size: [size, t, size],
-        color: grooveColor,
-        label,
-        polygon: poly,
-      });
-    };
-    for (const atLeft of [true, false]) {
-      block(kick + t, atLeft, 'Corner block (deck)');
-      block(H - 2 * t, atLeft, 'Corner block (top)');
+    const { reach, gap } = cornerBlockShape(spec);
+    const under = H - t;
+    const sw = Math.max(t, spec.stretcherWidth);
+    const rows: [number, number, string][] = [
+      // Just behind the front stretcher, and just in front of the rear one.
+      [deckZ1 - sw, deckZ1 - sw + t, 'front'],
+      [deckZ0 + sw - t, deckZ0 + sw, 'rear'],
+    ];
+    for (const [z0, z1, where] of rows) {
+      for (const atLeft of [true, false]) {
+        const x = atLeft ? leftInner : rightInner;
+        const dir = atLeft ? 1 : -1;
+        const face: [number, number][] = [
+          [x + dir * gap, yBase + under],
+          [x + dir * reach, yBase + under],
+          [x, yBase + under - reach],
+          [x, yBase + under - gap],
+        ];
+        out.push({
+          key: `${cabinet.id}-block-${seq++}`,
+          role: 'block',
+          pos: [x + (dir * reach) / 2, yBase + under - reach / 2, (z0 + z1) / 2],
+          size: [reach, reach, z1 - z0],
+          color: grooveColor,
+          label: `Corner block (${where} ${atLeft ? 'left' : 'right'})`,
+          face,
+        });
+      }
     }
   }
 
