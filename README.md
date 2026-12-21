@@ -134,6 +134,24 @@ It needs a Supabase instance (hosted or self-hosted). Setting one up:
 Each person only ever sees their own jobs; row level security in the
 migration enforces it on the server.
 
+### Clients and job addresses
+
+A job's site address is kept as separate street, unit, city, state and ZIP
+fields, and jobs can be linked to a saved client (Jobs › Clients, or the
+Client box in Settings › Project). Signed in, clients sync to the
+`cabinetry.clients` table, which has a column for each part of the address,
+and the jobs table gains `client_id` and `site_*` columns worked out from each
+saved job, so the database can answer "every job in Tyler" directly. A server
+set up before this needs `setup-cabinetry.sh` run again for the new
+migration; until then clients stay in each browser.
+
+The address search box above the fields uses
+[Geoapify](https://www.geoapify.com/) autocomplete. Build with
+`VITE_GEOAPIFY_KEY` set to a Geoapify API key to switch it on (the free plan
+needs no card). Without the key the search box is hidden and the fields are
+typed by hand. The key ships in the page, so limit it to the site's address
+in the Geoapify dashboard.
+
 ### Cabinetry's own sign-in email (shared server)
 
 When Cabinetry shares a self-hosted Supabase with another app, sign-in emails

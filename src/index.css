@@ -881,3 +881,42 @@ button.preset-btn small { display: block; color: var(--text-3); font-size: 12px;
 .standards-list { margin: 4px 0 6px; padding-left: 18px; columns: 2; column-gap: 24px; }
 .standards-list li { margin: 2px 0; break-inside: avoid; }
 @media (max-width: 560px) { .standards-list { columns: 1; } }
+
+/* ---------- pick-from-a-list boxes (address search, saved clients) ---------- */
+.combo { position: relative; }
+.combo-list {
+  position: absolute;
+  z-index: 20;
+  left: 0;
+  right: 0;
+  margin: 4px 0 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--bg-2);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-modal);
+  max-height: 280px;
+  overflow-y: auto;
+}
+.combo-list li[role='option'] {
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.combo-list li[role='option'].active { background: var(--accent-soft); color: var(--accent-2); }
+.combo-sub { font-size: 11px; color: var(--text-3); }
+.combo-credit { padding: 5px 9px 3px; font-size: 11px; color: var(--text-3); border-top: 1px solid var(--line); margin-top: 4px; }
+button.link-button {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--accent-2);
+  text-decoration: underline;
+  cursor: pointer;
+}
+button.link-button:hover:not(:disabled) { background: none; border: none; color: var(--accent); }
+.address-fields { margin-bottom: 4px; }

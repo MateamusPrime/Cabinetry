@@ -1,3 +1,4 @@
+import type { PostalAddress } from './address';
 /** Core data model. All linear dimensions are decimal inches. */
 
 // ---------------------------------------------------------------------------
@@ -749,6 +750,10 @@ export interface JobSummary {
   id: string;
   name: string;
   client: string;
+  /** The saved client the job is linked to, or ''. */
+  clientId: string;
+  /** The job site on one line, '' when not filled in. */
+  site: string;
   updatedAt: string;
   cabinetCount: number;
   linearFeet: number;
@@ -886,8 +891,17 @@ export interface PricingSettings {
 export interface Project {
   id: string;
   name: string;
+  /** The client's name as it shows on the quote. */
   client: string;
-  address: string;
+  /** The saved client this job belongs to, or '' when none is linked. */
+  clientId: string;
+  /** Where the cabinets go: the job site. */
+  address: PostalAddress;
+  /**
+   * Text from the old single address box that could not be split into the
+   * parts above. Kept so nothing typed is lost; '' once dealt with.
+   */
+  addressNote: string;
   createdAt: string;
   updatedAt: string;
 

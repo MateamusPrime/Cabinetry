@@ -1,3 +1,4 @@
+import { addressLines, isAddressEmpty } from '../domain/address';
 import { useMemo, useState } from 'react';
 import { useProject } from '../store/useProject';
 import { computeEstimate, linearFeet } from '../domain/estimate';
@@ -363,7 +364,13 @@ function ClientQuote() {
         <h2 style={{ fontSize: 18 }}>{project.name}</h2>
         <div className="muted">
           {project.client && <>Prepared for {project.client}<br /></>}
-          {project.address}
+          {addressLines(project.address).map((line) => (
+            <span key={line}>
+              {line}
+              <br />
+            </span>
+          ))}
+          {isAddressEmpty(project.address) && project.addressNote}
         </div>
         <div className="field-hint" style={{ marginTop: 6 }}>
           Quote date {new Date().toLocaleDateString()} · valid 30 days

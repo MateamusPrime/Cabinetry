@@ -6,6 +6,8 @@ import { readLedger, writeLedger } from './ledger';
 import { clearSession, loadSession, needsRefresh, saveSession } from './session';
 import { onStandardsSaved, useShopStandards } from '../store/shopStandards';
 import { syncStandards } from './standards';
+import { onClientsSaved, useClients } from '../store/clients';
+import { queueAllClients, syncClients } from './clients';
 import { createSupabase, NetworkError, SupabaseError, type Session, type SupabaseApi } from './supabase';
 
 /**
@@ -58,6 +60,8 @@ type SignInListener = () => void;
 const remoteChangeListeners = new Set<RemoteChangeListener>();
 // A save of the shop standards goes up like a job save does.
 onStandardsSaved(() => requestSync());
+// So does a change to the client list.
+onClientsSaved(() => requestSync());
 const signInListeners = new Set<SignInListener>();
 
 /** True when changes made now will reach the cloud. */
@@ -94,6 +98,7 @@ export function resetSyncForTests(): void {
   inFlight = null;
   again = false;
   useShopStandards.getState().setCloud('local');
+  useClients.getState().setCloud('local');
   // Listeners stay: the project store registers them once, at import.
   useSync.setState({
     status: 'off',
@@ -144,6 +149,7 @@ export const useSync = create<SyncState>((set, get) => {
     if (timer) clearTimeout(timer);
     timer = null;
     useShopStandards.getState().setCloud('local');
+    useClients.getState().setCloud('local');
     set({ status: 'signedOut', email: null, message });
   };
 
@@ -158,6 +164,7 @@ export const useSync = create<SyncState>((set, get) => {
     }
     ledger.cursor = null;
     writeLedger(ledger);
+    queueAllClients();
     set({ status: 'idle', email: s.user.email, message: null, codeSentTo: null });
     for (const fn of signInListeners) fn();
     void get().syncNow();
@@ -213,6 +220,25 @@ export const useSync = create<SyncState>((set, get) => {
     }
   };
 
+  /** The client list rides along too; trouble there never stops job sync. */
+  const runClients = async (a: SupabaseApi, userId: string) => {
+    const clients = useClients.getState();
+    try {
+      const r = await syncClients(
+        {
+          pull: (since) => authed((t) => a.pullClients(t, since)),
+          push: (rows) => authed((t) => a.pushClients(t, rows)),
+        },
+        userId,
+      );
+      if (r.status === 'done' && r.changed) clients.reload();
+      clients.setCloud(r.status === 'missing' ? 'missing' : 'synced');
+    } catch (e) {
+      if (e instanceof NetworkError) throw e;
+      clients.setCloud('local');
+    }
+  };
+
   const runSync = async () => {
     if (!api || !session) return;
     set({ status: 'syncing' });
@@ -230,6 +256,8 @@ export const useSync = create<SyncState>((set, get) => {
         for (const fn of remoteChangeListeners) fn(result.changed);
       }
       await runStandards(a, userId);
+      if (!session) return;
+      await runClients(a, userId);
       if (!session) return;
       set({ status: 'idle', lastSyncedAt: new Date().toISOString(), message: null });
     } catch (e) {

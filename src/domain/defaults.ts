@@ -1,3 +1,4 @@
+import { emptyAddress } from './address';
 import type {
   Appliance,
   ApplianceKind,
@@ -876,7 +877,9 @@ export function makeProject(name = 'New Project'): Project {
     id: uid(),
     name,
     client: '',
-    address: '',
+    clientId: '',
+    address: emptyAddress(),
+    addressNote: '',
     createdAt: now,
     updatedAt: now,
     room: makeRoom('lShape'),

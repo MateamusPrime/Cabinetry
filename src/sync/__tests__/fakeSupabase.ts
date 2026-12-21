@@ -1,6 +1,7 @@
 import type { KeyValueStore } from '../../store/jobLibrary';
 import type { OutgoingJob, RemoteJob } from '../engine';
 import type { OutgoingStandards, RemoteStandards } from '../standards';
+import type { OutgoingClient, RemoteClient } from '../clients';
 
 /**
  * A stand-in for a Supabase project: just enough Auth and REST to sign in
@@ -30,9 +31,12 @@ export class MemoryStore implements KeyValueStore {
  * self-hosted GoTrue with Turnstile does, and only sends sign-in emails for
  * requests that carry that token.
  */
-export function fakeSupabase(opts: { captchaToken?: string; noStandardsTable?: boolean } = {}) {
+export function fakeSupabase(
+  opts: { captchaToken?: string; noStandardsTable?: boolean; noClientsTable?: boolean } = {},
+) {
   const rows = new Map<string, Row>();
   const standards = new Map<string, RemoteStandards & { synced_at: string }>(); // user id -> row
+  const clients = new Map<string, RemoteClient & { user_id: string }>(); // user|id -> row
   const tokens = new Map<string, string>(); // access token -> user id
   const refreshTokens = new Map<string, string>();
   const users = new Map<string, string>(); // email -> id
@@ -148,6 +152,34 @@ export function fakeSupabase(opts: { captchaToken?: string; noStandardsTable?: b
         }
         return json(201, undefined);
       }
+      case 'GET /rest/v1/clients': {
+        if (opts.noClientsTable)
+          return json(404, { code: 'PGRST205', message: "Could not find the table 'cabinetry.clients' in the schema cache" });
+        if (headers['Accept-Profile'] !== 'cabinetry') return json(404, { message: 'relation public.clients does not exist' });
+        if (!userId) return json(401, { message: 'JWT expired' });
+        const gt = url.searchParams.get('synced_at')?.replace(/^gt\./, '');
+        const out = [...clients.values()]
+          .filter((r) => r.user_id === userId)
+          .filter((r) => !gt || Date.parse(r.synced_at) > Date.parse(gt))
+          .sort((a, b) => Date.parse(a.synced_at) - Date.parse(b.synced_at))
+          .map(({ user_id: _u, ...r }) => r);
+        return json(200, out);
+      }
+      case 'POST /rest/v1/clients': {
+        if (opts.noClientsTable)
+          return json(404, { code: 'PGRST205', message: "Could not find the table 'cabinetry.clients' in the schema cache" });
+        if (headers['Content-Profile'] !== 'cabinetry') return json(404, { message: 'relation public.clients does not exist' });
+        if (!userId) return json(401, { message: 'JWT expired' });
+        for (const r of body as OutgoingClient[]) {
+          if (r.user_id !== userId) return json(403, { message: 'new row violates row-level security policy' });
+          const key = `${r.user_id}|${r.id}`;
+          const old = clients.get(key);
+          if (old && Date.parse(r.updated_at) < Date.parse(old.updated_at)) continue;
+          tick += 1000;
+          clients.set(key, { ...r, synced_at: new Date(tick).toISOString() });
+        }
+        return json(201, undefined);
+      }
       default:
         return json(404, { message: `no route ${method} ${url.pathname}` });
     }
@@ -157,6 +189,7 @@ export function fakeSupabase(opts: { captchaToken?: string; noStandardsTable?: b
     fetch,
     rows,
     standards,
+    clients,
     calls,
     setOffline: (v: boolean) => {
       offline = v;

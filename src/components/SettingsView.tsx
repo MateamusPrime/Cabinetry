@@ -24,6 +24,7 @@ import {
 } from './ConstructionDiagrams';
 import { ShopStandardsPanel } from './ShopStandardsPanel';
 import { doorMountOptions, OverlayField } from './DoorOverlay';
+import { ProjectClientFields } from './ProjectClientFields';
 import { BACK_STYLE_OPTIONS, BASE_TOP_OPTIONS, CARCASS_JOINERY_OPTIONS, CORNER_BLOCK_HINT } from './joineryOptions';
 
 export function SettingsView() {
@@ -110,12 +111,8 @@ export function SettingsView() {
               <Field label="Project name">
                 <input value={project.name} onChange={(e) => update((p) => { p.name = e.target.value; })} />
               </Field>
-              <Field label="Client">
-                <input value={project.client} onChange={(e) => update((p) => { p.client = e.target.value; })} />
-              </Field>
-              <Field label="Address">
-                <input value={project.address} onChange={(e) => update((p) => { p.address = e.target.value; })} />
-              </Field>
+              <ProjectClientFields />
+              <div className="section-title">Finish</div>
               <Field label="Finish system">
                 <Select
                   value={project.selectedFinishId}
