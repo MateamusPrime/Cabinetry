@@ -289,3 +289,38 @@ describe('MaterialSummary', () => {
     expect(container.textContent).toContain(`Box: ${other.name}`);
   });
 });
+
+describe('CabinetEditor joinery', () => {
+  it('follows the job until told otherwise', () => {
+    editing();
+    expect(toggle("Use the job's joinery").checked).toBe(true);
+    expect(cabinet().joinery).toBeUndefined();
+    expect(view.container.textContent).toMatch(/Following Settings > Construction/);
+  });
+
+  it('copies the job in when the cabinet breaks away, then takes its own back style', () => {
+    editing();
+    fireEvent.click(toggle("Use the job's joinery"));
+    expect(cabinet().joinery?.backStyle).toBe(project().defaults.backStyle);
+    reopen();
+    fireEvent.change(row('Back style').querySelector('select')!, { target: { value: 'applied' } });
+    expect(cabinet().joinery?.backStyle).toBe('applied');
+    // The job itself is untouched.
+    expect(project().defaults.backStyle).toBe('rabbeted');
+    reopen();
+    expect(view.container.textContent).toMatch(/Differs from the job in back style/);
+  });
+
+  it('turns corner blocks on for this cabinet alone, and goes back to the job', () => {
+    editing();
+    fireEvent.click(toggle("Use the job's joinery"));
+    reopen();
+    fireEvent.click(toggle('Corner squaring blocks'));
+    expect(cabinet().joinery?.cornerBlocks).toBe(true);
+    expect(generateProjectParts(project()).parts.some((p) => p.category === 'cornerBlock')).toBe(true);
+    reopen();
+    fireEvent.click(toggle("Use the job's joinery"));
+    expect(cabinet().joinery).toBeUndefined();
+    expect(generateProjectParts(project()).parts.some((p) => p.category === 'cornerBlock')).toBe(false);
+  });
+});

@@ -273,3 +273,68 @@ describe('SettingsView colour fields', () => {
     expect(hex.value).toBe(original);
   });
 });
+
+describe('SettingsView construction diagrams', () => {
+  const diagram = (id: string) => view.container.querySelector(`[data-diagram="${id}"]`) as HTMLElement | null;
+  const title = (id: string) => diagram(id)?.querySelector('svg title')?.textContent ?? '';
+
+  it('shows a drawing for every section of the page', () => {
+    openSettings('Construction');
+    for (const id of [
+      'style',
+      'reveals',
+      'faceFrame',
+      'cornerClearance',
+      'frameOverhang',
+      'toeKick',
+      'backStyle',
+      'carcassJoinery',
+      'grooves',
+      'baseTop',
+      'cornerBlocks',
+      'shelves',
+      'drawerBox',
+      'cornerFiller',
+      'machining',
+    ]) {
+      expect(diagram(id), id).toBeTruthy();
+    }
+  });
+
+  it('redraws the style drawing for the chosen construction and door mount', () => {
+    openSettings('Construction');
+    expect(title('style')).toMatch(/Frameless.*full overlay/);
+    choose('Construction', 'faceFrame');
+    choose('Door mount', 'inset');
+    expect(title('style')).toMatch(/Face frame.*inset/);
+  });
+
+  it('redraws the back and dado drawings from the joinery chosen', () => {
+    openSettings('Construction');
+    choose('Back style', 'applied');
+    expect(title('backStyle')).toMatch(/applied/i);
+    choose('Deck, top & fixed shelves', 'dado');
+    setDim('Dado depth', '3/8');
+    expect(title('carcassJoinery')).toMatch(/3\/8" dado/);
+  });
+
+  it('carries the numbers entered into the drawings', () => {
+    openSettings('Construction');
+    setDim('Stretcher width', '5');
+    expect(title('baseTop')).toMatch(/5" wide/);
+    setDim('Height', '4');
+    expect(title('toeKick')).toMatch(/4" high/);
+  });
+
+  it('turns corner squaring blocks on for the job', () => {
+    openSettings('Construction');
+    const t = [...view.container.querySelectorAll('label.toggle-row')].find((l) =>
+      /squaring blocks/.test(l.textContent ?? ''),
+    )!;
+    fireEvent.click(t.querySelector('input')!);
+    expect(project().defaults.cornerBlocks).toBe(true);
+    setDim('Block size', '2');
+    expect(project().defaults.cornerBlockSize).toBe(2);
+    expect(title('cornerBlocks')).toMatch(/2" legs/);
+  });
+});

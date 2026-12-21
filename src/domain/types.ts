@@ -94,6 +94,23 @@ export type TopStyle = 'full' | 'stretchers';
 /** How the deck, top and fixed shelves are joined to the sides. */
 export type CarcassJoinery = 'butt' | 'dado';
 
+/**
+ * The construction settings a single cabinet may set for itself instead of
+ * taking the job's. Anything left out falls back to the job.
+ */
+export const JOINERY_KEYS = [
+  'carcassJoinery',
+  'carcassDadoDepth',
+  'backStyle',
+  'backJoineryDepth',
+  'baseTopStyle',
+  'stretcherWidth',
+  'cornerBlocks',
+  'cornerBlockSize',
+] as const;
+export type JoineryKey = (typeof JOINERY_KEYS)[number];
+export type JoineryOverride = Partial<Pick<ConstructionSpec, JoineryKey>>;
+
 export interface ConstructionSpec {
   construction: Construction;
   doorMount: DoorMount;
@@ -179,6 +196,16 @@ export interface ConstructionSpec {
   /** Base cabinets: full top panel, or front+back stretchers. */
   baseTopStyle: TopStyle;
   stretcherWidth: number;
+
+  /**
+   * Triangular glue blocks in the four rear inside corners of the box, on the
+   * deck and under the top or rear stretcher. A back glued into a rabbet or a
+   * dado already holds the box square, so these mostly earn their keep on a
+   * butt-jointed box with an applied back or none. Off by default.
+   */
+  cornerBlocks: boolean;
+  /** Leg length of each block. Cut from squares split corner to corner. */
+  cornerBlockSize: number;
 
   toeKickHeight: number;
   toeKickDepth: number;
@@ -355,6 +382,11 @@ export interface Cabinet {
   doorMount?: DoorMount;
   /** Overrides the project's face frame overhang for this cabinet. */
   frameOverhang?: number;
+  /**
+   * This cabinet's own joinery. Absent means it follows the job's settings,
+   * which is how every cabinet saved before this existed still behaves.
+   */
+  joinery?: JoineryOverride;
 
   boxMaterialId: string;
   faceMaterialId: string;
@@ -730,6 +762,8 @@ export type PartCategory =
   | 'lightRail'
   | 'appliancePanel'
   | 'cornerPost'
+  /** Triangular squaring block glued into an inside corner of the box. */
+  | 'cornerBlock'
   /** Any piece of a decorative end or back panel — stile, rail or field. */
   | 'finishedPanel'
   /** Framing and cap for a bar wall. */

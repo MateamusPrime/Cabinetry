@@ -1,7 +1,9 @@
+import { JOINERY_KEYS } from './types';
 import type {
   BarTop,
   Cabinet,
   ConstructionSpec,
+  JoineryOverride,
   EdgeFlags,
   Material,
   PanelStyle,
@@ -29,11 +31,41 @@ const nextId = () => `p${(partSeq++).toString(36)}`;
 
 /** Resolve the construction settings for one cabinet against project defaults. */
 export function specFor(cabinet: Cabinet, defaults: ConstructionSpec): ConstructionSpec {
-  return {
+  const spec: ConstructionSpec = {
     ...defaults,
     construction: cabinet.construction ?? defaults.construction,
     doorMount: cabinet.doorMount ?? defaults.doorMount,
     frameOverhang: cabinet.frameOverhang ?? defaults.frameOverhang ?? 0,
+    cornerBlocks: defaults.cornerBlocks ?? false,
+    cornerBlockSize: defaults.cornerBlockSize ?? 3,
+  };
+  // Only keys the cabinet actually set win, so a half-filled override (or one
+  // saved before a key existed) still takes the job's value for the rest.
+  const own = cabinet.joinery;
+  if (own) {
+    for (const k of JOINERY_KEYS) {
+      if (own[k] !== undefined) (spec as unknown as Record<string, unknown>)[k] = own[k];
+    }
+  }
+  return spec;
+}
+
+/** True when the cabinet sets any of its own joinery. */
+export function hasOwnJoinery(cabinet: Cabinet): boolean {
+  return !!cabinet.joinery && JOINERY_KEYS.some((k) => cabinet.joinery![k] !== undefined);
+}
+
+/** The job's joinery as a full override, to seed a cabinet that breaks from it. */
+export function joineryFrom(spec: ConstructionSpec): Required<JoineryOverride> {
+  return {
+    carcassJoinery: spec.carcassJoinery,
+    carcassDadoDepth: spec.carcassDadoDepth,
+    backStyle: spec.backStyle,
+    backJoineryDepth: spec.backJoineryDepth,
+    baseTopStyle: spec.baseTopStyle,
+    stretcherWidth: spec.stretcherWidth,
+    cornerBlocks: spec.cornerBlocks ?? false,
+    cornerBlockSize: spec.cornerBlockSize ?? 3,
   };
 }
 
@@ -1000,6 +1032,29 @@ export function generateCabinetParts(
       qty: 1,
       grain: 'length',
       notes: spec.backStyle === 'applied' ? 'Applied to rear edges' : `${spec.backStyle} ${spec.backJoineryDepth}" deep`,
+    });
+  }
+
+  // --- Corner squaring blocks --------------------------------------------
+  /*
+   * Four triangles, one in each rear inside corner: two on the deck, two up
+   * under the top (or the rear stretcher). Cut as squares and split corner to
+   * corner, which is how a shop actually makes them, so the cut list and the
+   * sheet takeoff count two squares rather than four odd triangles.
+   */
+  if (spec.cornerBlocks && corner !== 'diagonal') {
+    const size = Math.max(1, spec.cornerBlockSize ?? 3);
+    add({
+      name: 'Corner Squaring Block',
+      category: 'cornerBlock',
+      materialId: cabinet.boxMaterialId,
+      length: size,
+      width: size,
+      qty: 2,
+      grain: 'none',
+      notes:
+        `Split each square corner to corner for 4 blocks. Glue and pin one in each rear corner, ` +
+        `on the deck and under the ${isBase && spec.baseTopStyle === 'stretchers' ? 'rear stretcher' : 'top'}`,
     });
   }
 

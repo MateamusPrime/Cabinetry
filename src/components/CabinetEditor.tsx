@@ -9,8 +9,19 @@ import {
   frameOverhangs,
   frontalWidth,
   generateCabinetParts,
+  hasOwnJoinery,
+  joineryFrom,
   specFor,
 } from '../domain/partsGenerator';
+import type { JoineryOverride } from '../domain/types';
+import {
+  BACK_STYLE_OPTIONS,
+  BASE_TOP_OPTIONS,
+  CARCASS_JOINERY_OPTIONS,
+  CORNER_BLOCK_HINT,
+  describeJoinery,
+  joineryDifferences,
+} from './joineryOptions';
 import { formatFrac, formatIn } from '../domain/units';
 import { isEdgeband, isLumber, isSheet } from '../domain/materials';
 import { bridgeBottomForMicrowave } from '../domain/defaults';
@@ -220,6 +231,8 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
           })()}
         </>
       )}
+
+      {cabinet.type !== 'filler' && <JoinerySection cabinet={cabinet} project={project} />}
 
       {cabinet.type !== 'wall' && cabinet.type !== 'filler' && (
         <>
@@ -630,5 +643,94 @@ export function MaterialSummary({ project }: { project: Project }) {
       {isSheet(face) && ` (${formatIn(face.thickness)})`}
       {isEdgeband(face) && ''}
     </div>
+  );
+}
+
+/**
+ * A cabinet either follows the job's joinery or carries its own. Breaking away
+ * copies the job's current settings in, so nothing changes until a value is
+ * actually edited; going back to the job drops the cabinet's own values.
+ */
+function JoinerySection({ cabinet, project }: { cabinet: Cabinet; project: Project }) {
+  const updateCabinet = useProject((s) => s.updateCabinet);
+  const own = hasOwnJoinery(cabinet);
+  const job = specFor({ ...cabinet, joinery: undefined }, project.defaults);
+  const spec = specFor(cabinet, project.defaults);
+  const isWall = cabinet.type === 'wall';
+  const setJ = (patch: JoineryOverride) =>
+    updateCabinet(cabinet.id, { joinery: { ...joineryFrom(spec), ...patch } });
+  const diffs = own ? joineryDifferences(spec, job) : [];
+
+  return (
+    <>
+      <div className="section-title">Joinery</div>
+      <Toggle
+        label="Use the job's joinery"
+        checked={!own}
+        onChange={(b) => updateCabinet(cabinet.id, { joinery: b ? undefined : joineryFrom(job) })}
+      />
+      {!own ? (
+        <div className="field-hint">
+          Following Settings &gt; Construction: {describeJoinery(job)}.
+        </div>
+      ) : (
+        <>
+          <div className="row">
+            <Field label="Deck, top &amp; fixed shelves">
+              <Select
+                value={spec.carcassJoinery}
+                onChange={(v) => setJ({ carcassJoinery: v })}
+                options={CARCASS_JOINERY_OPTIONS}
+              />
+            </Field>
+            {spec.carcassJoinery === 'dado' && (
+              <Field label="Dado depth">
+                <DimInput value={spec.carcassDadoDepth} onChange={(n) => setJ({ carcassDadoDepth: Math.max(0, n) })} />
+              </Field>
+            )}
+          </div>
+          <div className="row">
+            <Field label="Back style">
+              <Select value={spec.backStyle} onChange={(v) => setJ({ backStyle: v })} options={BACK_STYLE_OPTIONS} />
+            </Field>
+            {(spec.backStyle === 'rabbeted' || spec.backStyle === 'dadoed') && (
+              <Field label="Joinery depth">
+                <DimInput value={spec.backJoineryDepth} onChange={(n) => setJ({ backJoineryDepth: Math.max(0, n) })} />
+              </Field>
+            )}
+          </div>
+          {!isWall && (
+            <div className="row">
+              <Field label="Top">
+                <Select value={spec.baseTopStyle} onChange={(v) => setJ({ baseTopStyle: v })} options={BASE_TOP_OPTIONS} />
+              </Field>
+              {spec.baseTopStyle === 'stretchers' && (
+                <Field label="Stretcher width">
+                  <DimInput value={spec.stretcherWidth} onChange={(n) => setJ({ stretcherWidth: Math.max(1, n) })} />
+                </Field>
+              )}
+            </div>
+          )}
+          <Toggle
+            label="Corner squaring blocks"
+            checked={spec.cornerBlocks}
+            onChange={(b) => setJ({ cornerBlocks: b })}
+          />
+          {spec.cornerBlocks && (
+            <Field label="Block size" hint="Leg length of each triangle">
+              <DimInput value={spec.cornerBlockSize} onChange={(n) => setJ({ cornerBlockSize: Math.max(1, n) })} />
+            </Field>
+          )}
+          <div className="field-hint">
+            {diffs.length
+              ? `Differs from the job in ${diffs.join(', ')}.`
+              : 'Same as the job for now. Change any value above to set this cabinet apart.'}
+            {spec.cornerBlocks && (spec.backStyle === 'rabbeted' || spec.backStyle === 'dadoed')
+              ? ` ${CORNER_BLOCK_HINT}`
+              : ''}
+          </div>
+        </>
+      )}
+    </>
   );
 }

@@ -32,7 +32,11 @@ export function CabinetElevation({
   const sy = (y: number) => pad + (cabinet.height - (y - yBase)) * scale;
 
   const fronts = boxes.filter((b) => b.role === 'door' || b.role === 'drawerFront');
-  const carcass = boxes.filter((b) => b.role !== 'door' && b.role !== 'drawerFront');
+  // Grooves and squaring blocks are inside the box, so a front elevation
+  // never sees them.
+  const carcass = boxes.filter(
+    (b) => b.role !== 'door' && b.role !== 'drawerFront' && b.role !== 'groove' && b.role !== 'block',
+  );
 
   return (
     <svg className="drawing" viewBox={`0 0 ${width} ${height}`} style={{ width: '100%', height: 'auto' }}>
