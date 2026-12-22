@@ -80,6 +80,30 @@ describe('the designer page', () => {
     expect(generateProjectParts(job()).parts.some((p) => p.name === shelf.name && p.category === 'shelf')).toBe(true);
   });
 
+  it('adds a frame piece at the face frame thickness and fixes drawn-off parts in one click', () => {
+    st().updateDefaults({ construction: 'faceFrame' });
+    st().addCabinet('base-1door');
+    st().updateCabinet(sel().id, { faceMaterialId: 'lbr-poplar-44' });
+    st().convertToDesign(sel().id);
+    st().updateDesign(
+      sel().id,
+      (ps) => ps.map((p) => (p.kind === 'faceFrameRail' ? { ...p, z: p.z + p.d - 13 / 16, d: 13 / 16 } : p)),
+      null,
+    );
+    const view = render(<DesignerPage />);
+    fireEvent.change(screen.getByLabelText('Kind of part'), { target: { value: 'faceFrameStile' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const added = sel().design!.parts.at(-1)!;
+    expect(Math.min(added.w, added.h, added.d)).toBeCloseTo(0.75);
+
+    const side = view.container.querySelector('.designer-side.right') as HTMLElement;
+    fireEvent.click(within(side).getByRole('button', { name: /^Match material thickness/ }));
+    const rails = sel().design!.parts.filter((p) => p.kind === 'faceFrameRail');
+    expect(rails.length).toBeGreaterThan(0);
+    for (const r of rails) expect(r.d).toBeCloseTo(0.75);
+    expect(within(side).queryByRole('button', { name: /^Match material thickness/ })).toBeNull();
+  });
+
   it('edits the picked part by its numbers, and the cabinet takes the new size', () => {
     const view = open();
     const left = sel().design!.parts.find((p) => p.name === 'Left side')!;

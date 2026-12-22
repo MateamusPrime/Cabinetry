@@ -141,6 +141,16 @@ describe('SettingsView materials and prices', () => {
     expect((after as { costPerSheet: number }).costPerSheet).toBe(99);
   });
 
+  it("sets a lumber's actual thickness", () => {
+    openSettings('Materials and prices');
+    const cell = [...view.container.querySelectorAll('tr')].find((tr) => tr.textContent?.includes('Poplar 4/4 S2S'))!;
+    const input = within(cell).getByDisplayValue('13/16');
+    fireEvent.change(input, { target: { value: '3/4' } });
+    fireEvent.blur(input);
+    const poplar = project().materials.find((m) => m.id === 'lbr-poplar-44') as { actualThickness: number };
+    expect(poplar.actualThickness).toBe(0.75);
+  });
+
   it('reprices a piece of hardware', () => {
     openSettings('Hardware');
 

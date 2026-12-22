@@ -1,6 +1,6 @@
 import type { Axis, Cabinet, CustomPart, CustomPartKind, MaterialSlot, Project } from './types';
 import { buildCabinetGeometry, type Box3D } from './geometry';
-import { makePart } from './customDesign';
+import { makePart, matchStockThickness } from './customDesign';
 import { specFor } from './partsGenerator';
 
 /**
@@ -150,6 +150,14 @@ export function designFromCabinet(
     side.y = legBottom;
     side.notes = 'Cut the toe notch at the front bottom corner';
   }
+
+  /*
+   * Each part at the thickness the cut list cuts it at: its material's, or the
+   * face frame thickness for frame pieces. The drawing already uses these, so
+   * this only steps in where the two could part ways.
+   */
+  const fitted = matchStockThickness({ ...cabinet, design: { parts } }, project, spec).parts;
+  parts.splice(0, parts.length, ...fitted);
 
   // Keep names unique so the parts list reads clearly.
   const seen = new Map<string, number>();
