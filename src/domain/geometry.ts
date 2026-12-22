@@ -23,6 +23,7 @@ import {
   frameOverhangs,
   grooveSetout,
   specFor,
+  takesCornerBlocks,
 } from './partsGenerator';
 import {
   APPLIANCE_COLOR,
@@ -572,9 +573,9 @@ export function buildCabinetGeometry(
    * the side, flush with the top so the counter sits on them. Seen from above
    * they are a rip with both ends cut at 45°, stopping short of the corner to
    * leave a hole for an install screw. The flat front stretcher needs none.
-   * Wall cabinets hang from their backs and take none.
+   * Wall cabinets and sink bases take none (see takesCornerBlocks).
    */
-  if (spec.cornerBlocks && !isWall) {
+  if (spec.cornerBlocks && takesCornerBlocks(cabinet)) {
     const { reach, gap } = cornerBlockShape(spec);
     const onStretchers = spec.baseTopStyle === 'stretchers';
     // On stretchers the blocks sit level with them, in front of the rear one;

@@ -141,6 +141,20 @@ describe('corner squaring blocks', () => {
     expect(generateCabinetParts(wall, project).parts.some((p) => p.category === 'cornerBlock')).toBe(false);
     expect(buildCabinetGeometry(wall, project).some((b) => b.role === 'block')).toBe(false);
   });
+
+  it('leave sink bases out, even when the cabinet turns them on', () => {
+    const { project, cab } = setup({
+      width: 36,
+      joinery: { cornerBlocks: true },
+      sink: { style: 'undermount', width: 30, frontToBack: 18, bowlDepth: 9, apronHeight: 10, faucet: true },
+    });
+    project.defaults.cornerBlocks = true;
+    expect(generateCabinetParts(cab, project).parts.some((p) => p.category === 'cornerBlock')).toBe(false);
+    expect(buildCabinetGeometry(cab, project).some((b) => b.role === 'block')).toBe(false);
+    // A plain base beside it still gets them.
+    const plain = makeCabinet('base', project, { width: 30 });
+    expect(generateCabinetParts(plain, project).parts.some((p) => p.category === 'cornerBlock')).toBe(true);
+  });
 });
 
 describe('blind corner base', () => {

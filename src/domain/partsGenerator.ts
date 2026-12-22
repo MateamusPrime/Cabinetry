@@ -79,6 +79,15 @@ export function cornerBlockShape(spec: ConstructionSpec) {
   return { rip, gap, reach, longEdge: reach * Math.SQRT2, shortEdge: gap * Math.SQRT2 };
 }
 
+/**
+ * Whether this cabinet can take corner squaring blocks at all. Wall cabinets
+ * hang from their backs, a sink base has the bowl where the blocks would go,
+ * and a diagonal corner has no rear corners to square.
+ */
+export function takesCornerBlocks(cabinet: Cabinet): boolean {
+  return cabinet.type !== 'wall' && !cabinet.sink && cabinet.corner !== 'diagonal';
+}
+
 /** True when the cabinet sets any of its own joinery. */
 export function hasOwnJoinery(cabinet: Cabinet): boolean {
   return !!cabinet.joinery && JOINERY_KEYS.some((k) => cabinet.joinery![k] !== undefined);
@@ -1161,7 +1170,7 @@ export function generateCabinetParts(
    * of the corner to leave a hole for an install screw. Wall cabinets take
    * none: they hang from their backs and have no counter to fasten.
    */
-  if (spec.cornerBlocks && isBase && corner !== 'diagonal') {
+  if (spec.cornerBlocks && takesCornerBlocks(cabinet)) {
     const b = cornerBlockShape(spec);
     const under = isBase && spec.baseTopStyle === 'stretchers' ? 'stretchers' : 'top';
     add({
