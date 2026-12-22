@@ -251,18 +251,23 @@ export function AddressSearch({
               {s.label}
             </li>
           ))}
-          <li className="combo-credit" aria-hidden="true">
-            Powered by <a href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Geoapify</a>
+          <li className="combo-credit" aria-hidden="true" onMouseDown={(e) => e.preventDefault()}>
+            Powered by{' '}
+            <a href="https://www.geoapify.com/" target="_blank" rel="noreferrer" tabIndex={-1}>
+              Geoapify
+            </a>{' '}
+            · ©{' '}
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" tabIndex={-1}>
+              OpenStreetMap
+            </a>{' '}
+            contributors
           </li>
         </ul>
       )}
       {trouble ? (
         <div className="field-hint">{trouble}</div>
       ) : (
-        <div className="field-hint">
-          Pick a match to fill the fields below. Address search powered by{' '}
-          <a href="https://www.geoapify.com/" target="_blank" rel="noreferrer">Geoapify</a>.
-        </div>
+        <div className="field-hint">Pick a match to fill the fields below.</div>
       )}
     </div>
   );
