@@ -727,7 +727,7 @@ export function CornerBlocksDiagram({
       }
       caption={
         on
-          ? `Seen from above, front at the bottom. Each block is a ${fr(rip)} rip with both ends cut at 45°, laid flat across a rear top corner against the rear stretcher and the side: two a base cabinet. It stops ${fr(gap)} short of the corner, leaving a hole for an install screw. Wall cabinets get none.`
+          ? `Seen from above, front at the bottom. Each block is a ${fr(rip)} rip with both ends cut at 45°, laid flat across a rear top corner against the rear stretcher and the side: two a base cabinet. It stops ${fr(gap)} short of the corner, leaving a hole for an install screw. Wall and sink cabinets get none.`
           : `Off. ${squared ? 'The back is let into the sides, which squares the box without blocks.' : 'Worth turning on for a butt-jointed box with an applied back or none.'}`
       }
     >

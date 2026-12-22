@@ -13,6 +13,7 @@ import {
   hasOwnJoinery,
   joineryFrom,
   specFor,
+  takesCornerBlocks,
 } from '../domain/partsGenerator';
 import type { JoineryOverride } from '../domain/types';
 import {
@@ -777,8 +778,8 @@ function JoinerySection({ cabinet, project }: { cabinet: Cabinet; project: Proje
               )}
             </div>
           )}
-          {/* Wall cabinets hang from their backs and take no squaring blocks. */}
-          {!isWall && (
+          {/* Wall cabinets and sink bases take no squaring blocks. */}
+          {takesCornerBlocks(cabinet) && (
             <>
               <Toggle
                 label="Corner squaring blocks"
@@ -801,7 +802,7 @@ function JoinerySection({ cabinet, project }: { cabinet: Cabinet; project: Proje
             {diffs.length
               ? `Differs from the job in ${diffs.join(', ')}.`
               : 'Same as the job for now. Change any value above to set this cabinet apart.'}
-            {!isWall && spec.cornerBlocks && (spec.backStyle === 'rabbeted' || spec.backStyle === 'dadoed')
+            {takesCornerBlocks(cabinet) && spec.cornerBlocks && (spec.backStyle === 'rabbeted' || spec.backStyle === 'dadoed')
               ? ` ${CORNER_BLOCK_HINT}`
               : ''}
           </div>

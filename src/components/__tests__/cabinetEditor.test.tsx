@@ -323,6 +323,13 @@ describe('CabinetEditor joinery', () => {
     expect(cabinet().joinery).toBeUndefined();
     expect(generateProjectParts(project()).parts.some((p) => p.category === 'cornerBlock')).toBe(false);
   });
+
+  it('offers no corner blocks on a sink base', () => {
+    editing('base-sink');
+    fireEvent.click(toggle("Use the job's joinery"));
+    reopen();
+    expect(() => toggle('Corner squaring blocks')).toThrow();
+  });
 });
 
 describe('face frame door overlay', () => {
