@@ -15,6 +15,7 @@ import {
   overlappingParts,
   partAxes,
   partForCabinet,
+  partNotches,
   partStockThickness,
   resizePart,
   starterDesign,
@@ -237,7 +238,7 @@ describe('starting a design from a library cabinet', () => {
     const side = parts.find((p) => p.kind === 'side')!;
     expect(side.y).toBe(0);
     expect(side.h).toBe(cab.height);
-    expect(side.notes).toMatch(/toe notch/);
+    expect(partNotches(side, parts)).toHaveLength(1);
 
     const asDesign = fitCabinetToDesign({ ...cab, design: { parts } });
     expect(asDesign.width).toBeCloseTo(cab.width);
@@ -380,5 +381,49 @@ describe('face frame and material thickness on designed parts', () => {
     const fitted = withThickness(shelf, 0.75, { width: 30, height: 34.5, depth: 24 });
     expect(fitted.h).toBeCloseTo(0.75);
     expect(fitted.y).toBeCloseTo(10);
+  });
+});
+
+describe('toe notch on a base broken into parts', () => {
+  for (const construction of ['frameless', 'faceFrame'] as const) {
+    it(`cuts the side around the toe kick, with no overlap warnings (${construction})`, () => {
+      const project = makeProject();
+      project.defaults.construction = construction;
+      const cab = makeCabinet('base', project, { width: 30 });
+      const made = designFromCabinet(cab, project);
+      const dc = fitCabinetToDesign({ ...cab, design: { parts: made.parts } });
+      const parts = dc.design!.parts;
+      const kick = parts.find((p) => p.kind === 'toeKick')!;
+      const sides = parts.filter((p) => p.kind === 'side');
+      expect(sides).toHaveLength(2);
+      for (const side of sides) {
+        const notches = partNotches(side, parts);
+        expect(notches).toHaveLength(1);
+        const n = notches[0].notch;
+        // Floor up to the top of the kick, front edge back to the back of the board.
+        const up = n.uEnd === 'min' ? n.u : n.v;
+        const back = n.uEnd === 'min' ? n.v : n.u;
+        expect(up).toBeCloseTo(kick.y + kick.h - side.y);
+        expect(back).toBeCloseTo(side.z + side.d - kick.z);
+      }
+      const { parts: cut, warnings } = generateCabinetParts(dc, project);
+      expect(warnings.filter((w) => w.includes('overlap'))).toEqual([]);
+      const cutSides = cut.filter((p) => p.category === 'side');
+      for (const p of cutSides) {
+        expect(p.notches).toHaveLength(1);
+        expect(p.notes).toMatch(/Notch the bottom front corner .* for the Toe kick/);
+      }
+      // The 3D drawing cuts the notch out too.
+      const drawn = buildCabinetGeometry(dc, project).filter((b) => sides.some((s) => s.id === b.partId));
+      for (const b of drawn) expect(b.profile?.notches).toHaveLength(1);
+    });
+  }
+
+  it('leaves a toe kick that does not cross the side alone', () => {
+    const project = makeProject();
+    const side = makePart('side', { x: 0, y: 0, z: 0, w: 0.75, h: 34.5, d: 24 });
+    const kick = makePart('toeKick', { x: 1, y: 0, z: 20, w: 20, h: 4, d: 0.75 });
+    expect(partNotches(side, [side, kick])).toEqual([]);
+    void project;
   });
 });

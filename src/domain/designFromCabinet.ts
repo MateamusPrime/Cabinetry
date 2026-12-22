@@ -138,8 +138,9 @@ export function designFromCabinet(
 
   /*
    * A notched side is drawn as the side plus a short leg under it. It is one
-   * panel at the saw, so the leg is folded back into the side above it and the
-   * notch noted, rather than cut as a second piece.
+   * panel at the saw, so the leg is folded back into the side above it. The
+   * toe notch itself is worked out from the toe kick that crosses the side, so
+   * it shows in the drawings and lands on the cut list.
    */
   for (const leg of toeLegs) {
     const x0 = leg.pos[0] - leg.size[0] / 2;
@@ -148,7 +149,6 @@ export function designFromCabinet(
     const legBottom = leg.pos[1] - yBase - leg.size[1] / 2;
     side.h += side.y - legBottom;
     side.y = legBottom;
-    side.notes = 'Cut the toe notch at the front bottom corner';
   }
 
   /*
