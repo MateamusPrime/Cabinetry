@@ -1,4 +1,5 @@
-import type { LumberMaterial, Material, Part, SheetMaterial } from './types';
+import type { CornerNotch, LumberMaterial, Material, Part, SheetMaterial } from './types';
+import { notchedOutline } from './notches';
 import { boardFeet } from './units';
 
 /**
@@ -20,6 +21,8 @@ export interface Placement {
   h: number;
   rotated: boolean;
   grainLocked: boolean;
+  /** Corners cut from the part, `u` along its length and `v` along its width. */
+  notches?: CornerNotch[];
 }
 
 export interface NestedSheet {
@@ -61,6 +64,7 @@ interface Piece {
   length: number;
   width: number;
   canRotate: boolean;
+  notches?: CornerNotch[];
 }
 
 /** Expand cut-list quantities into individual pieces. */
@@ -76,6 +80,7 @@ function explode(parts: Part[], material: SheetMaterial): Piece[] {
         length: p.length,
         width: p.width,
         canRotate,
+        ...(p.notches?.length ? { notches: p.notches } : {}),
       });
     }
   }
@@ -278,6 +283,7 @@ export function nestSheetMaterial(
       h: best.o.h,
       rotated: best.o.rotated,
       grainLocked: !piece.canRotate,
+      ...(piece.notches ? { notches: piece.notches } : {}),
     });
     sheet.usedArea += best.o.w * best.o.h;
 
@@ -401,4 +407,16 @@ export function buildTakeoff(
   lumberPlans.sort((a, b) => b.grossBoardFeet - a.grossBoardFeet);
 
   return { sheetResults, lumberPlans, edgebandFeet };
+}
+
+/**
+ * The outline of a placed part on the sheet, in the cut diagram's terms (x
+ * along the sheet, y down the page), or null for a plain rectangle. A part
+ * turned across the sheet has its length running down the page.
+ */
+export function placementOutline(p: Placement): [number, number][] | null {
+  if (!p.notches?.length) return null;
+  const length = p.rotated ? p.h : p.w;
+  const width = p.rotated ? p.w : p.h;
+  return notchedOutline(length, width, p.notches).map(([u, v]) => (p.rotated ? [p.x + v, p.y + u] : [p.x + u, p.y + v]));
 }

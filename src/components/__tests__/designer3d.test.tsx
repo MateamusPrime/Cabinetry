@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import ReactThreeTestRenderer from '@react-three/test-renderer';
 import { useProject } from '../../store/useProject';
 import { DesignerScene } from '../designer/Designer3D';
+import { partForCabinet } from '../../domain/customDesign';
 
 /**
  * The designer's 3D scene, rendered without a browser. This is how the 3D
@@ -70,5 +71,33 @@ describe('designer 3D scene', () => {
     const names = r.scene.findAll((n) => n.type === 'Mesh').map((n) => n.props.name);
     expect(names).not.toContain('door');
     expect(names).toHaveLength(cab.design!.parts.length - 1);
+  });
+
+  it('draws a divider notched around the stretchers', async () => {
+    const st = useProject.getState();
+    const { cabinet } = designed();
+    const divider = { ...partForCabinet('divider', cabinet, 0.75), id: 'div' };
+    st.updateDesign(cabinet.id, (ps) => [...ps, divider]);
+    const p = useProject.getState().project;
+    const cab = p.cabinets[0];
+    const r = await ReactThreeTestRenderer.create(
+      <DesignerScene
+        cabinet={cab}
+        project={p}
+        parts={cab.design!.parts}
+        selectedId={null}
+        mode="translate"
+        snap={1 / 16}
+        showFronts
+        onSelect={noop}
+        onPreview={noop}
+        onCommit={noop}
+      />,
+    );
+    const m = r.scene.findAll((n) => n.type === 'Mesh').find((n) => n.props.name === 'div')!;
+    const geo = (m.instance as unknown as { geometry: { type: string; attributes: { position: { count: number } } } }).geometry;
+    // A notched outline pushed through, not a plain box.
+    expect(geo.type).toBe('BufferGeometry');
+    expect(geo.attributes.position.count).toBeGreaterThan(24);
   });
 });

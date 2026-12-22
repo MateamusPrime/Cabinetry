@@ -27,6 +27,7 @@ import {
   type Box3D,
   type CrownRunPath,
 } from '../domain/geometry';
+import { PanelGeometry } from './NotchedGeometry';
 import { DEFAULT_VIEW } from '../domain/defaults';
 import { Dimensions3D } from './Dimensions3D';
 import { useProject } from '../store/useProject';
@@ -236,7 +237,7 @@ function CabinetMesh({
         castShadow
         receiveShadow
       >
-        <boxGeometry args={[b.size[0] * S, b.size[1] * S, b.size[2] * S]} />
+        <PanelGeometry size={b.size} profile={b.profile} scale={S} />
         {material}
       </mesh>
     );

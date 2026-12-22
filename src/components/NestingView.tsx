@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useProject } from '../store/useProject';
 import { generateProjectParts } from '../domain/partsGenerator';
-import { buildTakeoff, type NestedSheet, type Placement } from '../domain/nesting';
+import { buildTakeoff, placementOutline, type NestedSheet, type Placement } from '../domain/nesting';
 import { diagramTone, isSheet } from '../domain/materials';
 import { formatFrac, money } from '../domain/units';
 import { sheetDxfName, sheetToDxf, fileSlug } from '../domain/dxf';
@@ -196,7 +196,13 @@ function SheetDiagram({
                 {p.cabinetName} · {p.name} · {size.replace(' ↻', '')}
                 {p.rotated ? ' (turned across the sheet)' : ''}
               </title>
-              <rect x={x} y={y} width={p.w} height={p.h} fill={tone} strokeWidth={1} style={line} />
+              {(() => {
+                const outline = placementOutline(p);
+                if (!outline) return <rect x={x} y={y} width={p.w} height={p.h} fill={tone} strokeWidth={1} style={line} />;
+                // Notched parts show their real outline, offset like the rectangle.
+                const pts = outline.map(([px, py]) => `${px + x - p.x},${py + y - p.y}`).join(' ');
+                return <polygon points={pts} fill={tone} strokeWidth={1} style={line} />;
+              })()}
               {layout.kind === 'stack' && (
                 <g transform={rotate}>
                   <text className="part-name" x={cx} y={stackTop + nameSize / 2} fontSize={nameSize} textAnchor="middle" dominantBaseline="central">
