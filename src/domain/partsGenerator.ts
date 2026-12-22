@@ -1090,9 +1090,9 @@ export function generateCabinetParts(
 
   // --- Corner squaring blocks --------------------------------------------
   /*
-   * Four braces laid flat across the top corners of a base cabinet: one
-   * behind each end of the front stretcher and one in front of each end of
-   * the rear stretcher (or under the top), screwed to the side. Each is a
+   * Two braces laid flat across the rear top corners of a base cabinet,
+   * against the front face of the rear stretcher (or under the top) and
+   * screwed to the side. Each is a
    * length of a rip with both ends cut at 45° the opposite way, stopping short
    * of the corner to leave a hole for an install screw. Wall cabinets take
    * none: they hang from their backs and have no counter to fasten.
@@ -1106,11 +1106,11 @@ export function generateCabinetParts(
       materialId: cabinet.boxMaterialId,
       length: b.longEdge,
       width: b.rip,
-      qty: 4,
+      qty: 2,
       grain: 'length',
       notes:
         `${formatFrac(b.rip)}" rip, both ends cut 45° the opposite way to ${formatFrac(snap32(b.longEdge))}" on the long edge. ` +
-        `Laid flat across each top corner, ${under === 'stretchers' ? 'level with the front and rear stretchers' : 'under the front and rear edges of the top'}, ` +
+        `Laid flat across each rear top corner, ${under === 'stretchers' ? 'against the rear stretcher' : 'under the back edge of the top'}, ` +
         `${formatFrac(b.gap)}" short of the corner to leave a screw hole`,
     });
   }

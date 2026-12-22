@@ -509,30 +509,20 @@ export function buildCabinetGeometry(
 
   // --- Corner squaring blocks --------------------------------------------
   /*
-   * Braces laid flat across each top corner of a base cabinet: one behind each
-   * end of the front stretcher and one in front of each end of the rear
-   * stretcher, tight to the side and flush with the top so the counter sits on
-   * them. Seen from above they are a rip with both ends cut at 45°, stopping
-   * short of the corner to leave a hole for an install screw. Wall cabinets
-   * hang from their backs and take none.
+   * Braces laid flat across the two rear top corners of a base cabinet, tight
+   * against the front face of the rear stretcher (which stands on edge) and
+   * the side, flush with the top so the counter sits on them. Seen from above
+   * they are a rip with both ends cut at 45°, stopping short of the corner to
+   * leave a hole for an install screw. The flat front stretcher needs none.
+   * Wall cabinets hang from their backs and take none.
    */
   if (spec.cornerBlocks && !isWall) {
     const { reach, gap } = cornerBlockShape(spec);
-    const sw = Math.max(t, spec.stretcherWidth);
     const onStretchers = spec.baseTopStyle === 'stretchers';
-    // [corner z, which way into the box, top of the block, label]. On
-    // stretchers the blocks sit level with them; under a full top they sit
-    // tight beneath it.
+    // On stretchers the blocks sit level with them, in front of the rear one;
+    // under a full top they sit tight beneath it at the back.
     const top = onStretchers ? H : H - t;
-    const rows: [number, 1 | -1, string][] = onStretchers
-      ? [
-          [deckZ1 - sw, -1, 'front'],
-          [deckZ0 + t, 1, 'rear'],
-        ]
-      : [
-          [deckZ1, -1, 'front'],
-          [deckZ0, 1, 'rear'],
-        ];
+    const rows: [number, 1 | -1, string][] = [[onStretchers ? deckZ0 + t : deckZ0, 1, 'rear']];
     for (const [zc, zdir, where] of rows) {
       for (const atLeft of [true, false]) {
         const x = atLeft ? leftInner : rightInner;
