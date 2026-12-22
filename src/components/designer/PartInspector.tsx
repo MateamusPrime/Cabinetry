@@ -1,13 +1,17 @@
 import type { Cabinet, CustomPart, CustomPartKind, MaterialSlot, Project } from '../../domain/types';
 import {
   drawerBoxSize,
+  fitDivider,
+  notchNote,
   PART_KIND_ORDER,
   PART_KINDS,
   partAxes,
   partMaterialId,
+  partNotches,
+  partStockThickness,
   SLOT_LABEL,
+  withThickness,
 } from '../../domain/customDesign';
-import { materialThickness } from '../../domain/materials';
 import { specFor } from '../../domain/partsGenerator';
 import { formatFrac } from '../../domain/units';
 import { DimInput, Field, Select, Toggle } from '../Inputs';
@@ -19,26 +23,37 @@ export function PartInspector({
   cabinet,
   project,
   part,
+  parts = cabinet.design?.parts ?? [],
   onChange,
 }: {
   cabinet: Cabinet;
   project: Project;
   part: CustomPart;
+  /** Every part of the design, for what this one meets. */
+  parts?: CustomPart[];
   onChange: (patch: Partial<CustomPart>) => void;
 }) {
-  const materialId = partMaterialId(cabinet, part, project);
-  const stock = materialThickness(project.materials, materialId);
+  const spec = specFor(cabinet, project.defaults);
+  const stock = partStockThickness(cabinet, part, project, spec);
   const { thick } = partAxes(part);
   const drawn = thick === 'x' ? part.w : thick === 'y' ? part.h : part.d;
-  const spec = specFor(cabinet, project.defaults);
   const stockOptions = project.materials
     .filter((m) => m.kind === 'sheet' || m.kind === 'lumber')
     .map((m) => ({ value: m.id, label: m.name }));
 
   const setThicknessToStock = () => {
-    if (thick === 'x') onChange({ w: stock });
-    else if (thick === 'y') onChange({ h: stock });
-    else onChange({ d: stock });
+    const next = withThickness(part, stock, cabinet);
+    onChange({ x: next.x, y: next.y, z: next.z, w: next.w, h: next.h, d: next.d });
+  };
+  /**
+   * A new material redraws the part at that material's thickness, so it never
+   * reads as mismatched. A part that was already off keeps its size.
+   */
+  const changeMaterial = (patch: Partial<CustomPart>) => {
+    if (part.kind === 'block' || Math.abs(drawn - stock) > 1 / 32) return onChange(patch);
+    const moved = { ...part, ...patch };
+    const next = withThickness(moved, partStockThickness(cabinet, moved, project, spec), cabinet);
+    onChange({ ...patch, x: next.x, y: next.y, z: next.z, w: next.w, h: next.h, d: next.d });
   };
 
   return (
@@ -84,8 +99,8 @@ export function PartInspector({
         <Select<MaterialSlot | string>
           value={part.materialId && project.materials.some((m) => m.id === part.materialId) ? part.materialId : `slot:${part.slot}`}
           onChange={(v) => {
-            if (v.startsWith('slot:')) onChange({ slot: v.slice(5) as MaterialSlot, materialId: undefined });
-            else onChange({ materialId: v });
+            if (v.startsWith('slot:')) changeMaterial({ slot: v.slice(5) as MaterialSlot, materialId: undefined });
+            else changeMaterial({ materialId: v });
           }}
           options={[
             ...(Object.keys(SLOT_LABEL) as MaterialSlot[]).map((s) => ({
@@ -137,6 +152,30 @@ export function PartInspector({
         </div>
       )}
 
+      {part.kind === 'divider' &&
+        (() => {
+          const notches = partNotches(part, parts);
+          const fit = fitDivider(part, parts);
+          const fits = fit.y === part.y && fit.h === part.h && fit.z === part.z && fit.d === part.d;
+          return (
+            <>
+              {notches.length > 0 ? (
+                <ul className="field-hint" style={{ margin: 0, paddingLeft: 18 }}>
+                  {notches.map((n) => (
+                    <li key={n.forId}>{notchNote(n)}</li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="field-hint">Where it runs through a stretcher at a corner, it is notched around it.</div>
+              )}
+              {!fits && (
+                <button className="sm" onClick={() => onChange({ y: fit.y, h: fit.h, z: fit.z, d: fit.d })}>
+                  Run it full height, back to front
+                </button>
+              )}
+            </>
+          );
+        })()}
       {part.kind === 'door' && (
         <Field label="Hinged on">
           <Select<'left' | 'right'>

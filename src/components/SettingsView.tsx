@@ -221,7 +221,7 @@ export function SettingsView() {
                   <Field label="Rail width">
                     <DimInput value={d.frameRailWidth} onChange={(n) => updateDefaults({ frameRailWidth: n })} />
                   </Field>
-                  <Field label="Thickness">
+                  <Field label="Thickness" hint="Frame stock is planed to this, whatever the lumber's actual thickness.">
                     <DimInput value={d.frameThickness} onChange={(n) => updateDefaults({ frameThickness: n })} />
                   </Field>
                 </div>
@@ -751,7 +751,12 @@ export function SettingsView() {
                           <td>{m.name}</td>
                           <td className="dim-text">{m.species}</td>
                           <td className="num">{m.nominalThickness * 4}/4</td>
-                          <td className="num">{m.actualThickness}"</td>
+                          <td className="num" style={{ width: 100 }}>
+                            <DimInput
+                              value={m.actualThickness}
+                              onChange={(n) => n > 0 && updateMaterial(m.id, { actualThickness: n })}
+                            />
+                          </td>
                           <td className="num" style={{ width: 110 }}>
                             <NumInput value={m.costPerBoardFoot} onChange={(n) => updateMaterial(m.id, { costPerBoardFoot: n })} step={0.25} suffix="$" />
                           </td>

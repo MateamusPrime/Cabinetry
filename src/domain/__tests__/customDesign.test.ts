@@ -9,17 +9,22 @@ import {
   magnetize,
   magnetizeFace,
   makePart,
+  matchStockThickness,
   mirrorPart,
   movePart,
   overlappingParts,
   partAxes,
   partForCabinet,
+  partNotches,
+  partStockThickness,
   resizePart,
   starterDesign,
   stretchDesign,
   syncDesignToSize,
   normalizeDesign,
   customPartInputs,
+  thicknessMismatch,
+  withThickness,
 } from '../customDesign';
 import { designFromCabinet } from '../designFromCabinet';
 import { cornerBlockShape, generateCabinetParts, generateProjectParts, specFor } from '../partsGenerator';
@@ -235,7 +240,7 @@ describe('starting a design from a library cabinet', () => {
     const side = parts.find((p) => p.kind === 'side')!;
     expect(side.y).toBe(0);
     expect(side.h).toBe(cab.height);
-    expect(side.notes).toMatch(/toe notch/);
+    expect(partNotches(side, parts)).toHaveLength(1);
 
     const asDesign = fitCabinetToDesign({ ...cab, design: { parts } });
     expect(asDesign.width).toBeCloseTo(cab.width);
@@ -366,5 +371,141 @@ describe('squaring blocks in a designed cabinet', () => {
     const plain = makePart('block', { w: 3, h: 3, d: 3, grain: 'none' });
     const { inputs } = customPartInputs({ ...cab, design: { parts: [plain] } }, project, specFor(cab, project.defaults));
     expect(inputs[0]).toMatchObject({ length: 3, width: 3 });
+  });
+});
+
+describe('face frame and material thickness on designed parts', () => {
+  /** A face frame base with paint-grade poplar frames, as a shop builds it. */
+  function poplarFrameProject() {
+    const project = makeProject();
+    project.defaults.construction = 'faceFrame';
+    const cab = makeCabinet('base', project, { width: 30 });
+    cab.faceMaterialId = 'lbr-poplar-44';
+    return { project, cab };
+  }
+  const frameParts = (c: Cabinet) =>
+    c.design!.parts.filter((p) => p.kind === 'faceFrameStile' || p.kind === 'faceFrameRail');
+
+  it('the recipe 3D view and cut list agree on frame thickness', () => {
+    const { project, cab } = poplarFrameProject();
+    const frames = buildCabinetGeometry(cab, project).filter((b) => b.role === 'frame');
+    expect(frames.length).toBeGreaterThan(0);
+    for (const b of frames) expect(Math.min(...b.size)).toBeCloseTo(project.defaults.frameThickness);
+    const cut = generateCabinetParts(cab, project).parts.filter((p) => p.category.startsWith('faceFrame'));
+    expect(cut.length).toBeGreaterThan(0);
+    for (const p of cut) expect(p.thickness).toBeCloseTo(project.defaults.frameThickness);
+  });
+
+  it('breaking a cabinet into parts leaves no thickness warnings on 13/16" poplar frames', () => {
+    const { project, cab } = poplarFrameProject();
+    const made = designFromCabinet(cab, project);
+    const dc = fitCabinetToDesign({ ...cab, design: { parts: made.parts } });
+    const { parts, warnings } = generateCabinetParts(dc, project);
+    expect(warnings.filter((w) => w.includes('thick'))).toEqual([]);
+    for (const p of frameParts(dc)) expect(p.d).toBeCloseTo(0.75);
+    for (const p of parts.filter((x) => x.category.startsWith('faceFrame'))) expect(p.thickness).toBeCloseTo(0.75);
+  });
+
+  it('frames follow the face frame thickness setting', () => {
+    const { project, cab } = poplarFrameProject();
+    project.defaults.frameThickness = 7 / 8;
+    const made = designFromCabinet(cab, project);
+    const dc = fitCabinetToDesign({ ...cab, design: { parts: made.parts } });
+    for (const p of frameParts(dc)) expect(p.d).toBeCloseTo(7 / 8);
+    expect(generateCabinetParts(dc, project).warnings.filter((w) => w.includes('thick'))).toEqual([]);
+  });
+
+  it('a frame piece drawn off the frame thickness is flagged against the frame setting, not the board', () => {
+    const { project, cab } = poplarFrameProject();
+    const made = designFromCabinet(cab, project);
+    const parts = made.parts.map((p) => (p.name === 'Stile 1' ? { ...p, z: p.z + p.d - 1, d: 1 } : p));
+    const dc = fitCabinetToDesign({ ...cab, design: { parts } });
+    const w = generateCabinetParts(dc, project).warnings.filter((x) => x.includes('thick'));
+    expect(w).toHaveLength(1);
+    expect(w[0]).toMatch(/"Stile 1" is drawn 1" thick but face frames are 3\/4"/);
+    expect(w[0]).not.toMatch(/13\/16/);
+  });
+
+  it('matching thickness fixes every flagged part and keeps its front face', () => {
+    const { project, cab } = poplarFrameProject();
+    const made = designFromCabinet(cab, project);
+    const front = (p: CustomPart) => p.z + p.d;
+    const parts = made.parts.map((p) =>
+      p.kind === 'faceFrameStile' || p.kind === 'faceFrameRail' ? { ...p, z: front(p) - 13 / 16, d: 13 / 16 } : p,
+    );
+    const dc = fitCabinetToDesign({ ...cab, design: { parts } });
+    const spec = { construction: 'faceFrame' as const, frameThickness: 0.75 };
+    expect(thicknessMismatch(dc, frameParts(dc)[0], project, spec)).not.toBeNull();
+
+    const fixed = matchStockThickness(dc, project, spec);
+    expect(fixed.changed).toBe(frameParts(dc).length);
+    const after = fitCabinetToDesign({ ...dc, design: { parts: fixed.parts } });
+    expect(generateCabinetParts(after, project).warnings.filter((w) => w.includes('thick'))).toEqual([]);
+    const frontBefore = new Map(frameParts(dc).map((p) => [p.id, front(p)]));
+    for (const p of frameParts(after)) {
+      expect(p.d).toBeCloseTo(0.75);
+      expect(front(p)).toBeCloseTo(frontBefore.get(p.id)!);
+    }
+    // Parts that were right come back as they were.
+    const untouched = fixed.parts.filter((p, i) => p === dc.design!.parts[i]);
+    expect(untouched.length).toBe(dc.design!.parts.length - fixed.changed);
+  });
+
+  it('a part cut from lumber follows its actual thickness, which a shop can change', () => {
+    const { project, cab } = poplarFrameProject();
+    const shelf = makePart('shelf', { x: 1, y: 10, z: 1, w: 20, h: 13 / 16, d: 10, materialId: 'lbr-poplar-44' });
+    const spec = { construction: 'faceFrame' as const, frameThickness: 0.75 };
+    expect(partStockThickness(cab, shelf, project, spec)).toBeCloseTo(13 / 16);
+    const poplar = project.materials.find((m) => m.id === 'lbr-poplar-44') as { actualThickness: number };
+    poplar.actualThickness = 0.75;
+    expect(partStockThickness(cab, shelf, project, spec)).toBeCloseTo(0.75);
+    // A shelf low in the cabinet keeps its bottom face.
+    const fitted = withThickness(shelf, 0.75, { width: 30, height: 34.5, depth: 24 });
+    expect(fitted.h).toBeCloseTo(0.75);
+    expect(fitted.y).toBeCloseTo(10);
+  });
+});
+
+describe('toe notch on a base broken into parts', () => {
+  for (const construction of ['frameless', 'faceFrame'] as const) {
+    it(`cuts the side around the toe kick, with no overlap warnings (${construction})`, () => {
+      const project = makeProject();
+      project.defaults.construction = construction;
+      const cab = makeCabinet('base', project, { width: 30 });
+      const made = designFromCabinet(cab, project);
+      const dc = fitCabinetToDesign({ ...cab, design: { parts: made.parts } });
+      const parts = dc.design!.parts;
+      const kick = parts.find((p) => p.kind === 'toeKick')!;
+      const sides = parts.filter((p) => p.kind === 'side');
+      expect(sides).toHaveLength(2);
+      for (const side of sides) {
+        const notches = partNotches(side, parts);
+        expect(notches).toHaveLength(1);
+        const n = notches[0].notch;
+        // Floor up to the top of the kick, front edge back to the back of the board.
+        const up = n.uEnd === 'min' ? n.u : n.v;
+        const back = n.uEnd === 'min' ? n.v : n.u;
+        expect(up).toBeCloseTo(kick.y + kick.h - side.y);
+        expect(back).toBeCloseTo(side.z + side.d - kick.z);
+      }
+      const { parts: cut, warnings } = generateCabinetParts(dc, project);
+      expect(warnings.filter((w) => w.includes('overlap'))).toEqual([]);
+      const cutSides = cut.filter((p) => p.category === 'side');
+      for (const p of cutSides) {
+        expect(p.notches).toHaveLength(1);
+        expect(p.notes).toMatch(/Notch the bottom front corner .* for the Toe kick/);
+      }
+      // The 3D drawing cuts the notch out too.
+      const drawn = buildCabinetGeometry(dc, project).filter((b) => sides.some((s) => s.id === b.partId));
+      for (const b of drawn) expect(b.profile?.notches).toHaveLength(1);
+    });
+  }
+
+  it('leaves a toe kick that does not cross the side alone', () => {
+    const project = makeProject();
+    const side = makePart('side', { x: 0, y: 0, z: 0, w: 0.75, h: 34.5, d: 24 });
+    const kick = makePart('toeKick', { x: 1, y: 0, z: 20, w: 20, h: 4, d: 0.75 });
+    expect(partNotches(side, [side, kick])).toEqual([]);
+    void project;
   });
 });

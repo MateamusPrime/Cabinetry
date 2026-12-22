@@ -50,7 +50,7 @@ import { readJobs, writeJobs } from './jobLibrary';
 import { currentStandards } from './shopStandards';
 import { libraryCabinet } from './cabinetLibrary';
 import { cabinetFromLibrary, isLibraryKey, libraryIdOf, libraryKey } from '../domain/cabinetLibrary';
-import { fitCabinetToDesign, starterDesign, syncDesignToSize } from '../domain/customDesign';
+import { fitCabinetToDesign, matchStockThickness, starterDesign, syncDesignToSize } from '../domain/customDesign';
 import { materialThickness } from '../domain/materials';
 import { designFromCabinet } from '../domain/designFromCabinet';
 import { specFor, takesCornerBlocks } from '../domain/partsGenerator';
@@ -227,6 +227,11 @@ interface ProjectState {
   convertToDesign: (id: string) => string[];
   /** Go back to building the cabinet from its recipe settings. */
   dropDesign: (id: string) => void;
+  /**
+   * Redraw designed parts at the thickness the cut list cuts them at, in one
+   * cabinet or every designed cabinet. One undo step. Returns how many changed.
+   */
+  matchStockThickness: (cabinetId?: string) => number;
   autoArrange: () => void;
 
   addDrawer: (cabinetId: string, frontHeight?: number) => void;
@@ -377,6 +382,23 @@ export function presetIsUpper(presetKey: string): boolean {
 
 /** Widths only go down to a sixteenth, so a stretch never overshoots the gap. */
 const floor16 = (n: number) => Math.floor(n * 16 + 1e-6) / 16;
+
+/**
+ * Put new parts on a designed cabinet, fitting the cabinet to them. A part
+ * pulled past the left end grows the cabinet that way, so the cabinet steps
+ * left with it instead of everything jumping right.
+ */
+function setDesignParts(p: Project, idx: number, parts: CustomPart[]) {
+  const c = p.cabinets[idx];
+  if (!c?.design) return;
+  const oldWidth = c.width;
+  const shift = parts.length ? Math.min(...parts.map((x) => x.x)) : 0;
+  const fitted = fitCabinetToDesign({ ...c, design: { ...c.design, parts } });
+  if (shift < 0 && fitted.along !== undefined) fitted.along += shift;
+  p.cabinets[idx] = fitted;
+  if (Math.abs(fitted.width - oldWidth) > 1e-6) reflowRuns(p);
+  else if (fitted.wallId) applyWallPlacements(p);
+}
 
 export const useProject = create<ProjectState>((set, get) => {
   /**
@@ -565,17 +587,22 @@ export const useProject = create<ProjectState>((set, get) => {
         const idx = p.cabinets.findIndex((x) => x.id === id);
         const c = p.cabinets[idx];
         if (!c || !c.design) return;
-        const oldWidth = c.width;
-        const parts = fn(c.design.parts);
-        const shift = parts.length ? Math.min(...parts.map((x) => x.x)) : 0;
-        const fitted = fitCabinetToDesign({ ...c, design: { ...c.design, parts } });
-        // A part pulled past the left end grows the cabinet that way, so the
-        // cabinet steps left with it instead of everything jumping right.
-        if (shift < 0 && fitted.along !== undefined) fitted.along += shift;
-        p.cabinets[idx] = fitted;
-        if (Math.abs(fitted.width - oldWidth) > 1e-6) reflowRuns(p);
-        else if (fitted.wallId) applyWallPlacements(p);
+        setDesignParts(p, idx, fn(c.design.parts));
       }, key === undefined ? editSource() : key),
+
+    matchStockThickness: (cabinetId) => {
+      const { project } = get();
+      const fixes = project.cabinets
+        .map((c, idx) => ({ c, idx }))
+        .filter(({ c }) => c.design && (!cabinetId || c.id === cabinetId))
+        .map(({ c, idx }) => ({ idx, ...matchStockThickness(c, project, specFor(c, project.defaults)) }))
+        .filter((f) => f.changed > 0);
+      if (!fixes.length) return 0;
+      commit((p) => {
+        for (const f of fixes) setDesignParts(p, f.idx, f.parts);
+      }, null);
+      return fixes.reduce((a, f) => a + f.changed, 0);
+    },
 
     convertToDesign: (id) => {
       let skipped: string[] = [];

@@ -56,6 +56,13 @@ describe('address fields', () => {
     expect(screen.getByRole('combobox')).toBeTruthy();
   });
 
+  it('show the address search credit only while suggestions are open', () => {
+    render(<AddressSearch apiKey="k" label="Search" onPick={() => {}} fetchImpl={vi.fn() as never} />);
+    expect(screen.queryByText(/Geoapify/)).toBeNull();
+    expect(screen.queryByText(/OpenStreetMap/)).toBeNull();
+    expect(screen.getByText('Pick a match to fill the fields below.')).toBeTruthy();
+  });
+
   it('fill every field from the match picked in the search box', async () => {
     vi.useFakeTimers();
     const fetchImpl = vi.fn(async (url: string) => {
@@ -89,6 +96,7 @@ describe('address fields', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const option = screen.getByRole('option', { name: /48 Oak Lane, Bullard/ });
     expect(screen.getByText('Geoapify', { selector: '.combo-credit a' })).toBeTruthy();
+    expect(screen.getByText('OpenStreetMap', { selector: '.combo-credit a' })).toBeTruthy();
     fireEvent.click(option);
     expect(onPick).toHaveBeenCalledWith({ street: '48 Oak Lane', unit: '', city: 'Bullard', state: 'TX', zip: '75757' });
   });

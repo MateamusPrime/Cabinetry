@@ -143,6 +143,30 @@ describe('EstimateView', () => {
   });
 });
 
+describe('EstimateView thickness fix', () => {
+  it('offers one click to draw designed parts at the thickness they are cut at', () => {
+    const st = useProject.getState();
+    st.newProject('Thickness test');
+    st.setActiveWall(useProject.getState().project.room.walls[0].id);
+    st.updateDefaults({ construction: 'faceFrame' });
+    st.addCabinet('base-1door');
+    const id = useProject.getState().project.cabinets[0].id;
+    st.updateCabinet(id, { faceMaterialId: 'lbr-poplar-44' });
+    st.convertToDesign(id);
+    st.updateDesign(
+      id,
+      (ps) => ps.map((p) => (p.kind === 'faceFrameStile' ? { ...p, z: p.z + p.d - 13 / 16, d: 13 / 16 } : p)),
+      null,
+    );
+    expect(estimate().warnings.filter((w) => w.includes('thick'))).toHaveLength(2);
+
+    render(<EstimateView />);
+    fireEvent.click(screen.getByRole('button', { name: /Match material thickness \(2 parts\)/ }));
+    expect(estimate().warnings.filter((w) => w.includes('thick'))).toEqual([]);
+    expect(screen.queryByRole('button', { name: /Match material thickness/ })).toBeNull();
+  });
+});
+
 describe('EstimateView client quote', () => {
   /** Switch to the printable quote the client actually receives. */
   function asClient() {

@@ -3,6 +3,7 @@ import type {
   Cabinet,
   CabinetType,
   ConstructionSpec,
+  CornerNotch,
   CustomDesign,
   CustomPart,
   CustomPartKind,
@@ -14,6 +15,7 @@ import type {
 } from './types';
 import { findMaterial, materialThickness } from './materials';
 import { formatFrac, snap32 } from './units';
+import { cornerWords, faceAxes } from './notches';
 
 /**
  * Cabinets designed part by part.
@@ -139,6 +141,100 @@ export function partAxes(p: CustomPart): { thick: Axis; length: Axis; width: Axi
   return { thick, length, width };
 }
 
+/**
+ * Whether a cut-list part is a face frame piece planed to the shop's face frame
+ * thickness. Frame stock is bought as rough S2S boards (13/16" for 4/4) and
+ * planed down, so the frame is cut at Settings > Construction > Face frame
+ * thickness rather than at the board's thickness. A frame piece cut from some
+ * other material than the cabinet's face stock keeps that material's size.
+ */
+export function cutsAtFrameThickness(
+  category: PartCategory,
+  materialId: string,
+  cabinet: Pick<Cabinet, 'faceMaterialId'>,
+  spec: Pick<ConstructionSpec, 'construction'>,
+): boolean {
+  return materialId === cabinet.faceMaterialId && spec.construction === 'faceFrame' && category.startsWith('faceFrame');
+}
+
+/** How thick the cut list cuts a designed part: the thickness it should be drawn at. */
+export function partStockThickness(
+  cabinet: Cabinet,
+  part: CustomPart,
+  project: Pick<Project, 'materials'>,
+  spec: Pick<ConstructionSpec, 'construction' | 'frameThickness'>,
+): number {
+  const materialId = partMaterialId(cabinet, part, project);
+  const category = (PART_KINDS[part.kind] ?? PART_KINDS.side).category;
+  return cutsAtFrameThickness(category, materialId, cabinet, spec)
+    ? spec.frameThickness
+    : materialThickness(project.materials, materialId);
+}
+
+/** Whether a part is drawn at a thickness the cut list will not cut it at. Blocks are exempt. */
+export function thicknessMismatch(
+  cabinet: Cabinet,
+  part: CustomPart,
+  project: Pick<Project, 'materials'>,
+  spec: Pick<ConstructionSpec, 'construction' | 'frameThickness'>,
+): { drawn: number; stock: number } | null {
+  if (part.kind === 'block') return null;
+  const stock = partStockThickness(cabinet, part, project, spec);
+  const drawn = sizeAlong(part, partAxes(part).thick);
+  return Math.abs(drawn - stock) > 1 / 32 ? { drawn, stock } : null;
+}
+
+/**
+ * The part at a new thickness, keeping the face that shows. A part in the
+ * front half of the cabinet keeps its front face (a face frame stays flush to
+ * the front of the box); one in the back half keeps its back. Side to side and
+ * up and down work the same way, keeping the outside face where it was.
+ */
+export function withThickness(
+  part: CustomPart,
+  thickness: number,
+  cabinet: Pick<Cabinet, 'width' | 'height' | 'depth'>,
+): CustomPart {
+  const a = partAxes(part).thick;
+  const size = sizeAlong(part, a);
+  if (Math.abs(size - thickness) < 1e-9) return part;
+  const pos = posAlong(part, a);
+  const extent = a === 'x' ? cabinet.width : a === 'y' ? cabinet.height : cabinet.depth;
+  const keepFar = pos + size / 2 > extent / 2;
+  const next = keepFar ? pos + size - thickness : pos;
+  return { ...part, [SIZE_OF[a]]: thickness, [POS_OF[a]]: next };
+}
+
+/**
+ * Every part of a designed cabinet redrawn at the thickness the cut list cuts
+ * it at. Parts already right come back unchanged. `changed` counts the rest.
+ */
+export function matchStockThickness(
+  cabinet: Cabinet,
+  project: Pick<Project, 'materials'>,
+  spec: Pick<ConstructionSpec, 'construction' | 'frameThickness'>,
+  parts: CustomPart[] = cabinet.design?.parts ?? [],
+): { parts: CustomPart[]; changed: number } {
+  let changed = 0;
+  const out = parts.map((p) => {
+    const off = thicknessMismatch(cabinet, p, project, spec);
+    if (!off) return p;
+    changed++;
+    return withThickness(p, off.stock, cabinet);
+  });
+  return { parts: out, changed };
+}
+
+/** How many designed parts in the job are drawn at a thickness the cut list will not cut them at. */
+export function countThicknessFixes(
+  project: Pick<Project, 'materials' | 'cabinets'>,
+  specOf: (c: Cabinet) => Pick<ConstructionSpec, 'construction' | 'frameThickness'>,
+): number {
+  return project.cabinets
+    .filter((c) => c.design)
+    .reduce((n, c) => n + matchStockThickness(c, project, specOf(c)).changed, 0);
+}
+
 /** Banding flags in the cut list's terms: front/back run along the width, left/right along the length. */
 function bandFlags(p: CustomPart, length: Axis, width: Axis): EdgeFlags {
   if (p.edges === 'all') return { front: true, back: true, left: true, right: true };
@@ -151,6 +247,130 @@ function bandFlags(p: CustomPart, length: Axis, width: Axis): EdgeFlags {
     : { front: true, back: false, left: false, right: false };
 }
 
+/**
+ * Kinds of part that are notched around others that cross them, rather than
+ * stopping short. A divider runs the full height of the sides and is notched
+ * around the front and back stretchers, as a shop builds it.
+ */
+const NOTCHED_AROUND: Partial<Record<CustomPartKind, CustomPartKind[]>> = {
+  divider: ['stretcher'],
+  side: ['toeKick'],
+};
+
+/**
+ * Crossings whose notch runs out to the nearer edge even where the other part
+ * stops short of it. A side's toe notch is cut from the floor up to the top of
+ * the toe kick and from the front edge back to the back of the kick board: the
+ * board sits in the back of the notch, and the toe space in front of it is cut
+ * away too.
+ */
+const NOTCH_TO_EDGE: Partial<Record<CustomPartKind, CustomPartKind[]>> = {
+  side: ['toeKick'],
+};
+
+/** A corner of a designed part cut away for another part that crosses it. */
+export interface DesignNotch {
+  /** Directions across the part's face that `notch.u` and `notch.v` run along. */
+  uAxis: Axis;
+  vAxis: Axis;
+  notch: CornerNotch;
+  /** The part the notch makes room for. */
+  forId: string;
+  forName: string;
+}
+
+const NOTCH_EPS = 1 / 64;
+
+/** The note a side broken out of a cabinet used to carry for its toe notch. */
+const LEGACY_TOE_NOTE = 'Cut the toe notch at the front bottom corner';
+
+/**
+ * Where a part is notched for the parts that cross it. A notch is cut only
+ * where the other part passes right through the panel's thickness at one of
+ * its corners, the way a stretcher crosses the top front corner of a
+ * divider. Anything else that runs into the panel is left as drawn, and the
+ * overlap check still flags it.
+ */
+export function partNotches(part: CustomPart, parts: CustomPart[]): DesignNotch[] {
+  const kinds = NOTCHED_AROUND[part.kind];
+  if (!kinds) return [];
+  const { thick } = partAxes(part);
+  const { u, v } = faceAxes(thick);
+  const out: DesignNotch[] = [];
+  const span = (o: CustomPart, a: Axis, toEdge: boolean) => {
+    const p0 = posAlong(part, a);
+    const p1 = p0 + sizeAlong(part, a);
+    const lo = Math.max(p0, posAlong(o, a));
+    const hi = Math.min(p1, posAlong(o, a) + sizeAlong(o, a));
+    if (hi - lo <= NOTCH_EPS) return null;
+    const atMin = lo <= p0 + NOTCH_EPS;
+    const atMax = hi >= p1 - NOTCH_EPS;
+    // Clear across the panel would cut it in two.
+    if (atMin && atMax) return null;
+    if (!atMin && !atMax) {
+      // Inside it is a hole, unless the notch runs out to the nearer edge.
+      if (!toEdge) return null;
+      return p1 - hi <= lo - p0 ? { end: 'max' as const, size: p1 - lo } : { end: 'min' as const, size: hi - p0 };
+    }
+    return { end: atMin ? ('min' as const) : ('max' as const), size: hi - lo };
+  };
+  for (const o of parts) {
+    if (o.id === part.id || !kinds.includes(o.kind)) continue;
+    const t0 = posAlong(part, thick);
+    const t1 = t0 + sizeAlong(part, thick);
+    if (posAlong(o, thick) > t0 + NOTCH_EPS || posAlong(o, thick) + sizeAlong(o, thick) < t1 - NOTCH_EPS) continue;
+    const toEdge = !!NOTCH_TO_EDGE[part.kind]?.includes(o.kind);
+    const reaches = (a: Axis) => span(o, a, false);
+    // Only one direction may be carried out to the edge: the other has to meet
+    // an end already, or the notch would be a guess.
+    let su = reaches(u);
+    let sv = reaches(v);
+    if (toEdge && !su && sv) su = span(o, u, true);
+    else if (toEdge && su && !sv) sv = span(o, v, true);
+    if (!su || !sv) continue;
+    out.push({
+      uAxis: u,
+      vAxis: v,
+      notch: { uEnd: su.end, vEnd: sv.end, u: su.size, v: sv.size },
+      forId: o.id,
+      forName: o.name || PART_KINDS[o.kind]?.label || 'part',
+    });
+  }
+  return out;
+}
+
+/** How far a notch runs in from its corner along one direction, in shop words. */
+const INWARD: Record<Axis, { min: string; max: string }> = {
+  x: { min: 'across', max: 'across' },
+  y: { min: 'up', max: 'down' },
+  z: { min: 'forward', max: 'back' },
+};
+
+/** "Notch the top front corner 3/4" down x 4" back for the Front stretcher" */
+export function notchNote(n: DesignNotch): string {
+  const legs = [
+    { a: n.uAxis, end: n.notch.uEnd, size: n.notch.u },
+    { a: n.vAxis, end: n.notch.vEnd, size: n.notch.v },
+  ].sort((p, q) => (p.a === 'y' ? -1 : q.a === 'y' ? 1 : 0));
+  const corner = cornerWords(n.uAxis, n.notch.uEnd, n.vAxis, n.notch.vEnd);
+  const sizes = legs.map((l) => `${formatFrac(snap32(l.size), 32)}" ${INWARD[l.a][l.end]}`).join(' x ');
+  return `Notch the ${corner} corner ${sizes} for the ${n.forName}`;
+}
+
+/** The same notches in the cut list's terms: `u` along the part's length, `v` along its width. */
+function cutNotches(notches: DesignNotch[], length: Axis, width: Axis): CornerNotch[] {
+  const out: CornerNotch[] = [];
+  for (const n of notches) {
+    const along = (a: Axis) =>
+      a === n.uAxis ? { end: n.notch.uEnd, size: n.notch.u } : a === n.vAxis ? { end: n.notch.vEnd, size: n.notch.v } : null;
+    const l = along(length);
+    const w = along(width);
+    if (!l || !w) continue;
+    out.push({ uEnd: l.end, vEnd: w.end, u: snap32(l.size), v: snap32(w.size) });
+  }
+  return out;
+}
+
 export interface CustomPartInput {
   name: string;
   category: PartCategory;
@@ -161,6 +381,7 @@ export interface CustomPartInput {
   grain: Part['grain'];
   banded: EdgeFlags;
   notes?: string;
+  notches?: CornerNotch[];
 }
 
 /** Drawer box size behind a front, filled in where the part leaves it out. */
@@ -189,14 +410,16 @@ export function customPartInputs(
   for (const p of parts) {
     const info = PART_KINDS[p.kind] ?? PART_KINDS.side;
     const materialId = partMaterialId(cabinet, p, project);
-    const { thick, length, width } = partAxes(p);
-    const stock = materialThickness(project.materials, materialId);
-    const drawn = sizeAlong(p, thick);
-    if (Math.abs(drawn - stock) > 1 / 32 && info.category !== 'cornerBlock') {
+    const { length, width } = partAxes(p);
+    const off = info.category === 'cornerBlock' ? null : thicknessMismatch(cabinet, p, project, spec);
+    if (off) {
       const mat = findMaterial(project.materials, materialId);
+      const what = cutsAtFrameThickness(info.category, materialId, cabinet, spec)
+        ? `face frames are ${formatFrac(off.stock)}" (Settings > Construction)`
+        : `${mat?.name ?? 'its material'} is ${formatFrac(off.stock)}"`;
       warnings.push(
-        `${cabinet.name}: "${p.name}" is drawn ${formatFrac(drawn)}" thick but ${mat?.name ?? 'its material'} is ` +
-          `${formatFrac(stock)}". The cut list uses the material's thickness.`,
+        `${cabinet.name}: "${p.name}" is drawn ${formatFrac(off.drawn)}" thick but ${what}. ` +
+          `The cut list cuts it at ${formatFrac(off.stock)}".`,
       );
     }
     if (p.kind === 'block' && p.braceGap !== undefined) {
@@ -215,6 +438,11 @@ export function customPartInputs(
           `${formatFrac(snap32(b.rip))}" rip, both ends cut 45° the opposite way, ${formatFrac(snap32(p.braceGap))}" short of the corner to leave a screw hole`,
       });
     } else {
+      const notches = partNotches(p, parts);
+      // Designs saved before the notch was worked out carry it as a loose note.
+      const ownNote = notches.length && p.notes === LEGACY_TOE_NOTE ? undefined : p.notes;
+      const notes = [ownNote, ...notches.map(notchNote)].filter(Boolean).join('. ');
+      const cut = cutNotches(notches, length, width);
       inputs.push({
         name: p.name || info.label,
         category: info.category,
@@ -224,7 +452,8 @@ export function customPartInputs(
         qty: 1,
         grain: p.grain === 'none' ? 'none' : 'length',
         banded: bandFlags(p, length, width),
-        notes: p.notes,
+        notes: notes || undefined,
+        ...(cut.length ? { notches: cut } : {}),
       });
     }
 
@@ -290,10 +519,14 @@ export const OVERLAP_ALLOWANCE = 0.4;
 export function overlappingParts(parts: CustomPart[]): [CustomPart, CustomPart][] {
   const out: [CustomPart, CustomPart][] = [];
   const tol = OVERLAP_ALLOWANCE;
+  // A divider notched around a stretcher meets it in the notch, not inside it.
+  const notched = new Set<string>();
+  for (const p of parts) for (const n of partNotches(p, parts)) notched.add(`${p.id}|${n.forId}`);
   for (let i = 0; i < parts.length; i++) {
     for (let j = i + 1; j < parts.length; j++) {
       const a = parts[i];
       const b = parts[j];
+      if (notched.has(`${a.id}|${b.id}`) || notched.has(`${b.id}|${a.id}`)) continue;
       if (AXES.every((ax) => overlapAlong(a, b, ax) > tol)) out.push([a, b]);
     }
   }
@@ -460,7 +693,10 @@ export function partForCabinet(
     case 'side':
       return makePart(kind, { name: name('Side'), x: 0, y: 0, z: 0, w: t, h: H, d: D, grain: 'y' });
     case 'divider':
-      return makePart(kind, { name: name('Divider'), x: W / 2 - t / 2, y: kick + t, z: t, w: t, h: H - kick - 2 * t, d: D - t, grain: 'y' });
+      return fitDivider(
+        makePart(kind, { name: name('Divider'), x: W / 2 - t / 2, y: kick + t, z: t, w: t, h: H - kick - 2 * t, d: D - t, grain: 'y' }),
+        parts,
+      );
     case 'bottom':
       return makePart(kind, { name: name('Bottom'), x: t, y: kick, z: t, w: inW, h: t, d: D - t, grain: 'x' });
     case 'top':
@@ -504,6 +740,32 @@ export function partForCabinet(
       });
     }
   }
+}
+
+/**
+ * Stand a divider the way a shop builds one: on the bottom, as tall as the
+ * sides, and from the face of the back to the front edge of the sides. Where
+ * it then runs through the stretchers it is notched around them (see
+ * `partNotches`), so nothing has to be cut short to clear them. Keeps the
+ * divider's place across the cabinet and its thickness. With no sides,
+ * bottom or back to go by, that edge stays where it is.
+ */
+export function fitDivider(divider: CustomPart, parts: CustomPart[]): CustomPart {
+  const others = parts.filter((p) => p.id !== divider.id);
+  const x0 = divider.x;
+  const x1 = divider.x + divider.w;
+  const covers = (p: CustomPart) => p.x <= x0 + NOTCH_EPS && p.x + p.w >= x1 - NOTCH_EPS;
+  const sides = others.filter((p) => p.kind === 'side');
+  const bottoms = others.filter((p) => p.kind === 'bottom' && covers(p));
+  const backs = others.filter((p) => p.kind === 'back' && covers(p));
+  const top = sides.length ? Math.max(...sides.map((p) => p.y + p.h)) : divider.y + divider.h;
+  const front = sides.length ? Math.max(...sides.map((p) => p.z + p.d)) : divider.z + divider.d;
+  // The highest bottom under the divider, and the frontmost back behind it.
+  const floor = bottoms.length ? Math.max(...bottoms.map((p) => p.y + p.h)) : divider.y;
+  const rear = backs.length ? Math.max(...backs.map((p) => p.z + p.d)) : divider.z;
+  if (top - floor < MIN_PART_SIZE || front - rear < MIN_PART_SIZE) return divider;
+  const r = (v: number) => Math.round(v * 1e6) / 1e6;
+  return { ...divider, y: r(floor), h: r(top - floor), z: r(rear), d: r(front - rear) };
 }
 
 /** A plain box to start from: sides, bottom, top or stretchers, back and kick. */

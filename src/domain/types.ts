@@ -894,6 +894,20 @@ export interface EdgeFlags {
   right: boolean;
 }
 
+/**
+ * A rectangle taken out of one corner of a panel, right through its
+ * thickness, so the panel can pass a part that crosses it (a divider notched
+ * around a stretcher). `u` and `v` are the two directions across the panel's
+ * face; each end says which end of that direction the corner is at.
+ */
+export interface CornerNotch {
+  uEnd: 'min' | 'max';
+  vEnd: 'min' | 'max';
+  /** How far the notch runs in from the corner along each direction. */
+  u: number;
+  v: number;
+}
+
 export interface Part {
   id: string;
   cabinetId: string;
@@ -911,6 +925,11 @@ export interface Part {
   /** Edges needing banding; total is computed by the estimator. */
   banded: EdgeFlags;
   notes?: string;
+  /**
+   * Corners cut out of the part. `u` runs along its length and `v` along its
+   * width, so the cut diagram and the DXF can draw the real outline.
+   */
+  notches?: CornerNotch[];
 }
 
 // ---------------------------------------------------------------------------

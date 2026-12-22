@@ -1,4 +1,4 @@
-import type { NestedSheet } from './nesting';
+import { placementOutline, type NestedSheet } from './nesting';
 import { formatFrac } from './units';
 
 /**
@@ -104,6 +104,12 @@ function closedRect(w: DxfWriter, layer: string, x: number, y: number, width: nu
   w.pair(0, 'SEQEND').pair(8, layer);
 }
 
+function closedPolyline(w: DxfWriter, layer: string, pts: [number, number][]) {
+  w.pair(0, 'POLYLINE').pair(8, layer).int(66, 1).point(0, 0).int(70, 1);
+  for (const [cx, cy] of pts) w.pair(0, 'VERTEX').pair(8, layer).point(cx, cy);
+  w.pair(0, 'SEQEND').pair(8, layer);
+}
+
 function text(w: DxfWriter, layer: string, x: number, y: number, height: number, value: string) {
   const v = dxfText(value);
   if (!v) return;
@@ -175,7 +181,17 @@ export function sheetToDxf(sheet: NestedSheet, opts: SheetDxfOptions = {}): stri
     const x = sheet.trim + p.x;
     // Flip Y so the diagram's top-left corner stays top-left in the file.
     const y = H - (sheet.trim + p.y) - p.h;
-    closedRect(w, DXF_LAYERS.parts, x, y, p.w, p.h);
+    // A notched part is cut to its real outline, not its bounding rectangle.
+    const outline = placementOutline(p);
+    if (outline) {
+      closedPolyline(
+        w,
+        DXF_LAYERS.parts,
+        outline.map(([px, py]) => [sheet.trim + px, H - (sheet.trim + py)]),
+      );
+    } else {
+      closedRect(w, DXF_LAYERS.parts, x, y, p.w, p.h);
+    }
 
     const { length, width } = placementSize(p);
     const th = labelHeight(p.w, p.h);

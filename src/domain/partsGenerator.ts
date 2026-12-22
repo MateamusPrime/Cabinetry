@@ -3,6 +3,7 @@ import type {
   BarTop,
   Cabinet,
   ConstructionSpec,
+  CornerNotch,
   JoineryOverride,
   EdgeFlags,
   Material,
@@ -12,7 +13,7 @@ import type {
   Project,
 } from './types';
 import { materialThickness } from './materials';
-import { customPartInputs } from './customDesign';
+import { customPartInputs, cutsAtFrameThickness } from './customDesign';
 import { formatFrac, formatIn, snap32 } from './units';
 
 /**
@@ -632,6 +633,7 @@ interface PartInput {
   grain: Part['grain'];
   banded?: EdgeFlags;
   notes?: string;
+  notches?: CornerNotch[];
 }
 
 export interface CabinetParts {
@@ -877,13 +879,14 @@ export function generateCabinetParts(
       length: snap32(p.length),
       width: snap32(p.width),
       thickness:
-        p.materialId === cabinet.faceMaterialId && spec.construction === 'faceFrame' && p.category.startsWith('faceFrame')
+        cutsAtFrameThickness(p.category, p.materialId, cabinet, spec)
           ? ft
           : materialThickness(mats, p.materialId),
       qty: p.qty,
       grain: p.grain,
       banded: p.banded ?? NONE,
       notes: p.notes,
+      ...(p.notches?.length ? { notches: p.notches } : {}),
     });
   };
 

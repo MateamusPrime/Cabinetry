@@ -80,6 +80,30 @@ describe('the designer page', () => {
     expect(generateProjectParts(job()).parts.some((p) => p.name === shelf.name && p.category === 'shelf')).toBe(true);
   });
 
+  it('adds a frame piece at the face frame thickness and fixes drawn-off parts in one click', () => {
+    st().updateDefaults({ construction: 'faceFrame' });
+    st().addCabinet('base-1door');
+    st().updateCabinet(sel().id, { faceMaterialId: 'lbr-poplar-44' });
+    st().convertToDesign(sel().id);
+    st().updateDesign(
+      sel().id,
+      (ps) => ps.map((p) => (p.kind === 'faceFrameRail' ? { ...p, z: p.z + p.d - 13 / 16, d: 13 / 16 } : p)),
+      null,
+    );
+    const view = render(<DesignerPage />);
+    fireEvent.change(screen.getByLabelText('Kind of part'), { target: { value: 'faceFrameStile' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    const added = sel().design!.parts.at(-1)!;
+    expect(Math.min(added.w, added.h, added.d)).toBeCloseTo(0.75);
+
+    const side = view.container.querySelector('.designer-side.right') as HTMLElement;
+    fireEvent.click(within(side).getByRole('button', { name: /^Match material thickness/ }));
+    const rails = sel().design!.parts.filter((p) => p.kind === 'faceFrameRail');
+    expect(rails.length).toBeGreaterThan(0);
+    for (const r of rails) expect(r.d).toBeCloseTo(0.75);
+    expect(within(side).queryByRole('button', { name: /^Match material thickness/ })).toBeNull();
+  });
+
   it('edits the picked part by its numbers, and the cabinet takes the new size', () => {
     const view = open();
     const left = sel().design!.parts.find((p) => p.name === 'Left side')!;
@@ -124,6 +148,22 @@ describe('the designer page', () => {
 });
 
 describe('flat views', () => {
+  it('shows the toe notch cut out of the sides in the side view', () => {
+    st().addCabinet('base-1door');
+    st().convertToDesign(sel().id);
+    const parts = sel().design!.parts;
+    const props = { parts, selectedId: null, snap: 1 / 16, onSelect: () => {}, onPreview: () => {}, onCommit: () => {} };
+    const side = render(<DesignView2D view="side" {...props} />);
+    const notched = side.container.querySelectorAll('polygon.design-part');
+    expect(notched).toHaveLength(2);
+    // Six corners: a rectangle with one corner stepped in.
+    expect(notched[0].getAttribute('points')!.split(' ')).toHaveLength(6);
+    side.unmount();
+    // From the front the side is seen on edge, so it stays a plain rectangle.
+    const front = render(<DesignView2D view="front" {...props} />);
+    expect(front.container.querySelectorAll('polygon.design-part')).toHaveLength(0);
+  });
+
   it('drags a part and resizes it from an edge, on the snap', () => {
     st().addCabinet('custom-base');
     const parts = sel().design!.parts;

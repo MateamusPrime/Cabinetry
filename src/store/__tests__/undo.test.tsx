@@ -205,3 +205,46 @@ describe('top bar buttons', () => {
     expect(st().project.cabinets.length).toBe(n);
   });
 });
+
+describe('matching designed parts to their stock thickness', () => {
+  /** A face frame cabinet broken into parts, with its frame drawn at the board's 13/16". */
+  function thickFrames() {
+    st().updateDefaults({ construction: 'faceFrame' });
+    st().addCabinet('base-1door');
+    const id = st().project.cabinets[0].id;
+    st().updateCabinet(id, { faceMaterialId: 'lbr-poplar-44' });
+    st().convertToDesign(id);
+    st().updateDesign(
+      id,
+      (ps) =>
+        ps.map((p) =>
+          p.kind === 'faceFrameStile' || p.kind === 'faceFrameRail' ? { ...p, z: p.z + p.d - 13 / 16, d: 13 / 16 } : p,
+        ),
+      null,
+    );
+    return id;
+  }
+  const frames = () =>
+    st().project.cabinets[0].design!.parts.filter((p) => p.kind === 'faceFrameStile' || p.kind === 'faceFrameRail');
+
+  it('breaking into parts draws the frame at the face frame thickness', () => {
+    st().updateDefaults({ construction: 'faceFrame' });
+    st().addCabinet('base-1door');
+    const id = st().project.cabinets[0].id;
+    st().updateCabinet(id, { faceMaterialId: 'lbr-poplar-44' });
+    st().convertToDesign(id);
+    expect(frames().length).toBeGreaterThan(0);
+    for (const p of frames()) expect(p.d).toBeCloseTo(0.75);
+  });
+
+  it('fixes every flagged part in one step that undo takes back', () => {
+    const id = thickFrames();
+    const n = frames().length;
+    expect(frames().every((p) => Math.abs(p.d - 13 / 16) < 1e-9)).toBe(true);
+    expect(st().matchStockThickness(id)).toBe(n);
+    expect(frames().every((p) => Math.abs(p.d - 0.75) < 1e-9)).toBe(true);
+    expect(st().matchStockThickness()).toBe(0);
+    st().undo();
+    expect(frames().every((p) => Math.abs(p.d - 13 / 16) < 1e-9)).toBe(true);
+  });
+});
