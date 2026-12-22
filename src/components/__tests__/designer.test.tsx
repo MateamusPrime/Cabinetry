@@ -148,6 +148,22 @@ describe('the designer page', () => {
 });
 
 describe('flat views', () => {
+  it('shows the toe notch cut out of the sides in the side view', () => {
+    st().addCabinet('base-1door');
+    st().convertToDesign(sel().id);
+    const parts = sel().design!.parts;
+    const props = { parts, selectedId: null, snap: 1 / 16, onSelect: () => {}, onPreview: () => {}, onCommit: () => {} };
+    const side = render(<DesignView2D view="side" {...props} />);
+    const notched = side.container.querySelectorAll('polygon.design-part');
+    expect(notched).toHaveLength(2);
+    // Six corners: a rectangle with one corner stepped in.
+    expect(notched[0].getAttribute('points')!.split(' ')).toHaveLength(6);
+    side.unmount();
+    // From the front the side is seen on edge, so it stays a plain rectangle.
+    const front = render(<DesignView2D view="front" {...props} />);
+    expect(front.container.querySelectorAll('polygon.design-part')).toHaveLength(0);
+  });
+
   it('drags a part and resizes it from an edge, on the snap', () => {
     st().addCabinet('custom-base');
     const parts = sel().design!.parts;

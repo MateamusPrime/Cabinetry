@@ -221,6 +221,18 @@ function bandFlags(p: CustomPart, length: Axis, width: Axis): EdgeFlags {
  */
 const NOTCHED_AROUND: Partial<Record<CustomPartKind, CustomPartKind[]>> = {
   divider: ['stretcher'],
+  side: ['toeKick'],
+};
+
+/**
+ * Crossings whose notch runs out to the nearer edge even where the other part
+ * stops short of it. A side's toe notch is cut from the floor up to the top of
+ * the toe kick and from the front edge back to the back of the kick board: the
+ * board sits in the back of the notch, and the toe space in front of it is cut
+ * away too.
+ */
+const NOTCH_TO_EDGE: Partial<Record<CustomPartKind, CustomPartKind[]>> = {
+  side: ['toeKick'],
 };
 
 /** A corner of a designed part cut away for another part that crosses it. */
@@ -236,6 +248,9 @@ export interface DesignNotch {
 
 const NOTCH_EPS = 1 / 64;
 
+/** The note a side broken out of a cabinet used to carry for its toe notch. */
+const LEGACY_TOE_NOTE = 'Cut the toe notch at the front bottom corner';
+
 /**
  * Where a part is notched for the parts that cross it. A notch is cut only
  * where the other part passes right through the panel's thickness at one of
@@ -249,7 +264,7 @@ export function partNotches(part: CustomPart, parts: CustomPart[]): DesignNotch[
   const { thick } = partAxes(part);
   const { u, v } = faceAxes(thick);
   const out: DesignNotch[] = [];
-  const span = (o: CustomPart, a: Axis) => {
+  const span = (o: CustomPart, a: Axis, toEdge: boolean) => {
     const p0 = posAlong(part, a);
     const p1 = p0 + sizeAlong(part, a);
     const lo = Math.max(p0, posAlong(o, a));
@@ -257,8 +272,13 @@ export function partNotches(part: CustomPart, parts: CustomPart[]): DesignNotch[
     if (hi - lo <= NOTCH_EPS) return null;
     const atMin = lo <= p0 + NOTCH_EPS;
     const atMax = hi >= p1 - NOTCH_EPS;
-    // Clear across the panel would cut it in two; inside it is a hole.
-    if (atMin === atMax) return null;
+    // Clear across the panel would cut it in two.
+    if (atMin && atMax) return null;
+    if (!atMin && !atMax) {
+      // Inside it is a hole, unless the notch runs out to the nearer edge.
+      if (!toEdge) return null;
+      return p1 - hi <= lo - p0 ? { end: 'max' as const, size: p1 - lo } : { end: 'min' as const, size: hi - p0 };
+    }
     return { end: atMin ? ('min' as const) : ('max' as const), size: hi - lo };
   };
   for (const o of parts) {
@@ -266,8 +286,14 @@ export function partNotches(part: CustomPart, parts: CustomPart[]): DesignNotch[
     const t0 = posAlong(part, thick);
     const t1 = t0 + sizeAlong(part, thick);
     if (posAlong(o, thick) > t0 + NOTCH_EPS || posAlong(o, thick) + sizeAlong(o, thick) < t1 - NOTCH_EPS) continue;
-    const su = span(o, u);
-    const sv = span(o, v);
+    const toEdge = !!NOTCH_TO_EDGE[part.kind]?.includes(o.kind);
+    const reaches = (a: Axis) => span(o, a, false);
+    // Only one direction may be carried out to the edge: the other has to meet
+    // an end already, or the notch would be a guess.
+    let su = reaches(u);
+    let sv = reaches(v);
+    if (toEdge && !su && sv) su = span(o, u, true);
+    else if (toEdge && su && !sv) sv = span(o, v, true);
     if (!su || !sv) continue;
     out.push({
       uAxis: u,
@@ -364,7 +390,9 @@ export function customPartInputs(
       );
     }
     const notches = partNotches(p, parts);
-    const notes = [p.notes, ...notches.map(notchNote)].filter(Boolean).join('. ');
+    // Designs saved before the notch was worked out carry it as a loose note.
+    const ownNote = notches.length && p.notes === LEGACY_TOE_NOTE ? undefined : p.notes;
+    const notes = [ownNote, ...notches.map(notchNote)].filter(Boolean).join('. ');
     const cut = cutNotches(notches, length, width);
     inputs.push({
       name: p.name || info.label,

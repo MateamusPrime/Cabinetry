@@ -1,6 +1,16 @@
 import { useRef, useState } from 'react';
 import type { Axis, CustomPart } from '../../domain/types';
-import { designBounds, magnetize, magnetizeFace, movePart, PART_KINDS, resizePart } from '../../domain/customDesign';
+import {
+  designBounds,
+  magnetize,
+  magnetizeFace,
+  movePart,
+  PART_KINDS,
+  partAxes,
+  partNotches,
+  resizePart,
+} from '../../domain/customDesign';
+import { notchedOutline } from '../../domain/notches';
 import { formatFrac } from '../../domain/units';
 
 /**
@@ -168,25 +178,32 @@ export function DesignView2D({
         const h = size(p, ax.v);
         const role = PART_KINDS[p.kind]?.role ?? 'box';
         const isSel = p.id === selectedId;
+        const outline = notchedPoints(p, parts, ax, sx, sy);
+        const shape = {
+          className: `design-part ${ROLE_CLASS[role] ?? 'box'}${isSel ? ' selected' : ''}`,
+          strokeWidth: isSel ? stroke * 2.2 : stroke,
+          onPointerDown: (e: React.PointerEvent<SVGElement>) => {
+            onSelect(p.id);
+            const at = toInches(e.clientX, e.clientY);
+            begin(e, { mode: 'move', id: p.id, startX: at.x, startY: at.y, part: p });
+          },
+        };
+        const title = (
+          <title>
+            {p.name}: {formatFrac(p.w)}" × {formatFrac(p.h)}" × {formatFrac(p.d)}"
+          </title>
+        );
         return (
           <g key={p.id}>
-            <rect
-              className={`design-part ${ROLE_CLASS[role] ?? 'box'}${isSel ? ' selected' : ''}`}
-              x={x0}
-              y={y0}
-              width={w}
-              height={h}
-              strokeWidth={isSel ? stroke * 2.2 : stroke}
-              onPointerDown={(e) => {
-                onSelect(p.id);
-                const at = toInches(e.clientX, e.clientY);
-                begin(e, { mode: 'move', id: p.id, startX: at.x, startY: at.y, part: p });
-              }}
-            >
-              <title>
-                {p.name}: {formatFrac(p.w)}" × {formatFrac(p.h)}" × {formatFrac(p.d)}"
-              </title>
-            </rect>
+            {outline ? (
+              <polygon {...shape} points={outline}>
+                {title}
+              </polygon>
+            ) : (
+              <rect {...shape} x={x0} y={y0} width={w} height={h}>
+                {title}
+              </rect>
+            )}
             {isSel && (
               <>
                 {/* A handle on each edge drags that face of the part. */}
@@ -249,4 +266,33 @@ export function DesignView2D({
       </text>
     </svg>
   );
+}
+
+/**
+ * A notched part's outline in this view's screen terms, when the view looks
+ * straight at the face the notch is cut from (a side's toe notch in the side
+ * view). Null where the part is a plain rectangle here.
+ */
+export function notchedPoints(
+  p: CustomPart,
+  parts: CustomPart[],
+  ax: ViewAxes,
+  sx: (n: number) => number,
+  sy: (n: number) => number,
+): string | null {
+  if (partAxes(p).thick !== ax.depth) return null;
+  const notches = partNotches(p, parts);
+  if (!notches.length) return null;
+  const { uAxis, vAxis } = notches[0];
+  const pts = notchedOutline(
+    size(p, uAxis),
+    size(p, vAxis),
+    notches.map((n) => n.notch),
+  );
+  return pts
+    .map(([a, b]) => {
+      const world = { [uAxis]: pos(p, uAxis) + a, [vAxis]: pos(p, vAxis) + b } as Record<Axis, number>;
+      return `${sx(world[ax.h])},${sy(world[ax.v])}`;
+    })
+    .join(' ');
 }
