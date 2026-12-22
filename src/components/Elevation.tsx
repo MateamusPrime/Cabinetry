@@ -33,10 +33,15 @@ export function CabinetElevation({
   const sy = (y: number) => pad + (cabinet.height - (y - yBase)) * scale;
 
   const fronts = boxes.filter((b) => b.role === 'door' || b.role === 'drawerFront');
-  // Grooves and squaring blocks are inside the box, so a front elevation
+  // Grooves, squaring blocks and drawer boxes are inside the box, so a front elevation
   // never sees them.
   const carcass = boxes.filter(
-    (b) => b.role !== 'door' && b.role !== 'drawerFront' && b.role !== 'groove' && b.role !== 'block',
+    (b) =>
+      b.role !== 'door' &&
+      b.role !== 'drawerFront' &&
+      b.role !== 'groove' &&
+      b.role !== 'block' &&
+      b.role !== 'drawerBox',
   );
 
   return (

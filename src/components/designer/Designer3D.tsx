@@ -138,14 +138,16 @@ export function DesignerScene({
   const { yBase, cx, cz } = sceneFrame(cabinet);
   const boxes = useMemo(() => buildCabinetGeometry(local, project, { showDoors: true }), [local, project]);
   const selected = parts.find((p) => p.id === selectedId) ?? null;
-  const selBox = boxes.find((b) => b.partId === selectedId);
+  // A drawer front's box carries the front's id so a click on it picks the
+  // front, but it is not the part being moved, so it stays drawn.
+  const selBox = boxes.find((b) => b.partId === selectedId && b.role !== 'drawerBox');
 
   return (
     <>
       <gridHelper args={[20, 80, '#a9b0a6', '#d3d7d0']} position={[cx, (yBase > 0 ? yBase : 0) * S - 0.001, cz]} />
 
       {boxes.map((b) => {
-        if (b.partId === selectedId) return null;
+        if (b.partId === selectedId && b.role !== 'drawerBox') return null;
         const isFront = b.role === 'door' || b.role === 'drawerFront';
         if (isFront && !showFronts) return null;
         return (

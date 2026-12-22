@@ -63,6 +63,16 @@ function grainFor(w: number, h: number, d: number): Axis {
   return w >= d ? 'x' : 'z';
 }
 
+/** A front's box: the drawn one's size, or none for a false front. */
+function drawerBoxFields(
+  front: Box3D,
+  drawn: Map<number, { width: number; height: number; depth: number }>,
+): Partial<CustomPart> {
+  const box = front.drawer !== undefined ? drawn.get(front.drawer) : undefined;
+  if (!box) return { drawerBox: false };
+  return { drawerBox: true, boxWidth: box.width, boxHeight: box.height, boxDepth: box.depth };
+}
+
 export function designFromCabinet(
   cabinet: Cabinet,
   project: Pick<Project, 'defaults' | 'materials'> & Partial<Pick<Project, 'crown' | 'view' | 'cabinets'>>,
@@ -75,8 +85,25 @@ export function designFromCabinet(
   const skipped: string[] = [];
   const toeLegs: Box3D[] = [];
 
+  /*
+   * A drawer box is not a part of its own in a design: the front carries it,
+   * and the cut list builds the box from the front. So the drawn box is read
+   * for its size and handed to its front, keeping the same box.
+   */
+  const drawnBoxes = new Map<number, { width: number; height: number; depth: number }>();
+  const sidesOf = new Map<number, Box3D[]>();
   for (const b of boxes) {
-    if (b.role === 'groove' || b.role === 'crown') continue;
+    if (b.role !== 'drawerBox' || b.drawer === undefined || !(b.label ?? '').endsWith('box side')) continue;
+    sidesOf.set(b.drawer, [...(sidesOf.get(b.drawer) ?? []), b]);
+  }
+  for (const [drawer, sides] of sidesOf) {
+    const left = Math.min(...sides.map((b) => b.pos[0] - b.size[0] / 2));
+    const right = Math.max(...sides.map((b) => b.pos[0] + b.size[0] / 2));
+    drawnBoxes.set(drawer, { width: right - left, height: sides[0].size[1], depth: sides[0].size[2] });
+  }
+
+  for (const b of boxes) {
+    if (b.role === 'groove' || b.role === 'crown' || b.role === 'drawerBox') continue;
     const kind = kindFor(b);
     if (!kind) {
       skipped.push(b.label ?? b.role);
@@ -104,6 +131,7 @@ export function designFromCabinet(
         slot: slotFor(kind, spec.toeKickFinish === 'face'),
         grain: grainFor(w, h, d),
         ...(kind === 'door' ? { hinge: b.pos[0] < cabinet.width / 2 ? ('left' as const) : ('right' as const) } : {}),
+        ...(kind === 'drawerFront' ? drawerBoxFields(b, drawnBoxes) : {}),
       }),
     );
   }
