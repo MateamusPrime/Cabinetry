@@ -89,10 +89,11 @@ describe('run spec', () => {
       uppers: [{ item: 'wall-2door', width: 33 }, { item: 'micro-otr' }, { item: 'wall-2door', width: 33 }],
     });
     const micro = project.appliances.find((a) => a.kind === 'microwave')!;
-    // Microwave top 30" over the 36" range.
-    expect(micro.mountHeight + micro.height).toBe(66);
+    // Microwave bottom 20" over the 36" range.
+    expect(micro.mountHeight).toBe(56);
     const over = project.cabinets.find((c) => c.overAppliance === micro.id)!;
-    expect(over.mountHeight).toBe(66);
+    expect(over.mountHeight).toBe(73);
+    expect(over.mountHeight! + over.height).toBe(84);
     expect(over.width).toBe(30);
     expect(layout.uppers.map((u) => u.from)).toEqual([0, 33, 33, 63]);
     expect(layout.problems).toEqual([]);

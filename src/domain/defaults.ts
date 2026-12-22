@@ -87,6 +87,8 @@ export const DEFAULT_CONSTRUCTION: ConstructionSpec = {
   drawerBottomGrooveUp: 0.5,
 
   cornerFillerWidth: 3,
+  // 20" from the burners to the bottom of an over-range microwave.
+  microwaveClearance: 20,
   kerf: 1 / 8,
   sheetTrim: 0.25,
 };
@@ -389,21 +391,24 @@ export const CABINET_PRESETS: CabinetPreset[] = [
     label: 'Wall — Microwave Bridge',
     type: 'wall',
     description:
-      '30" bridge sized to hang an over-range microwave beneath it, 30" over a range as microwave makers call for.',
-    build: (c) => ({
-      ...c,
-      width: 30,
-      height: 18,
-      depth: 15,
-      // Underside 30" over a 36" range, which is where the microwave's top
-      // goes. 18" tall so it tops out with an 84" run.
-      mountHeight: bridgeBottomForMicrowave(),
-      doorCount: 2,
-      drawers: [],
-      shelfCount: 0,
-      adjustableShelves: false,
-      notes: 'Hung to clear a 17" microwave over a 36" range. Verify against the actual model.',
-    }),
+      '30" bridge to hang an over-range microwave beneath, with the microwave 20" over a range and the bridge topping out with an 84" run.',
+    build: (c, d) => {
+      // Underside where the microwave's top lands: its clearance over a 36"
+      // range plus a 17" unit. Sized so the top lines up with an 84" run.
+      const bottom = bridgeBottomForMicrowave(RANGE_TOP, d.microwaveClearance ?? MICROWAVE_OVER_RANGE_CLEARANCE);
+      return {
+        ...c,
+        width: 30,
+        height: Math.max(6, DEFAULT_WALL_TOP - bottom),
+        depth: 15,
+        mountHeight: bottom,
+        doorCount: 2,
+        drawers: [],
+        shelfCount: 0,
+        adjustableShelves: false,
+        notes: `Hung to clear a ${OTR_MICROWAVE_HEIGHT}" microwave over a 36" range. Verify against the actual model.`,
+      };
+    },
   },
   {
     key: 'tall-pantry',
@@ -532,7 +537,8 @@ export const APPLIANCE_PRESETS: AppliancePreset[] = [
   // there and it follows the run, the gap maths and the cut list properly.
   // Standing one on the floor here fought all three.
   // Top at 66", the underside of a cabinet 30" over a 36" range.
-  { key: 'micro-otr', label: 'Over-Range Microwave 30"', kind: 'microwave', width: 30, height: 17, depth: 15, mountHeight: 49 },
+  // 20" over a 36" range, the default space under an over-range microwave.
+  { key: 'micro-otr', label: 'Over-Range Microwave 30"', kind: 'microwave', width: 30, height: 17, depth: 15, mountHeight: 56 },
   { key: 'micro-drawer', label: 'Microwave Drawer 24"', kind: 'microwave', width: 24, height: 15, depth: 23, mountHeight: 12 },
   { key: 'hood-30', label: 'Hood 30"', kind: 'hood', width: 30, height: 24, depth: 20, mountHeight: 66 },
   { key: 'hood-36', label: 'Hood 36"', kind: 'hood', width: 36, height: 24, depth: 22, mountHeight: 66 },
@@ -669,12 +675,14 @@ export const DEFAULT_LIGHT_RAIL: LightRailSpec = {
 /**
  * Clearance above a cooking surface. Three different rules, easy to conflate:
  *
- *  - An over-the-range microwave hangs from the cabinet above it, and makers
- *    (GE, Whirlpool, Samsung, LG, Panasonic) measure from the cooking surface
- *    to the underside of *that cabinet*, which is also the microwave's top:
- *    at least 30", which is 66" from the floor over a 36" range. A 16-17"
- *    unit then leaves about 13" between its bottom and the burners. That 13"
- *    is normal, not a problem.
+ *  - An over-the-range microwave hangs from the cabinet above it. Makers
+ *    (GE, Whirlpool, Samsung, LG, Panasonic) set a floor on that: the
+ *    cabinet's underside, which is also the microwave's top, at least 30"
+ *    over the cooking surface. That is a minimum, not where the unit goes.
+ *    Where it actually hangs is the space left between the burners and the
+ *    bottom of the microwave, which this app sets at 20" by default (a job
+ *    can change it). A 17" unit 20" up puts its top 37" over the range, well
+ *    clear of the 30" floor.
  *  - A hood is listed for the job and mounts closer than a bare cabinet.
  *    Hood makers typically call for around 20", so that is the figure here.
  *  - A bare cabinet with nothing protecting its underside wants the full 30".
@@ -684,29 +692,41 @@ export const COOKTOP_TO_BARE_CABINET = 30;
 /** Below this, even a listed hood is too low. */
 export const COOKTOP_CLEARANCE_MINIMUM = 18;
 /**
- * Cooking surface to the top of an over-range microwave, which is the
- * underside of the cabinet it hangs from.
+ * The least makers allow from the cooking surface to the top of an
+ * over-range microwave, which is the underside of the cabinet it hangs from.
+ * Only used to warn; it is not where the unit is hung.
  */
 export const COOKTOP_TO_MICROWAVE_CABINET = 30;
+/**
+ * Default space between the cooking surface and the bottom of an over-range
+ * microwave. Each job carries its own (Settings > Construction), so a shop
+ * that hangs them lower or higher sets it once.
+ */
+export const MICROWAVE_OVER_RANGE_CLEARANCE = 20;
 /** A typical over-the-range microwave. Always check the actual model. */
 export const OTR_MICROWAVE_HEIGHT = 17;
 /** Top of a standard 36" range or counter. */
 export const RANGE_TOP = 36;
 
+/** Where the bottom of an over-range microwave goes: 56" over a 36" range. */
+export function microwaveBottomOverRange(
+  rangeTop = RANGE_TOP,
+  clearance = MICROWAVE_OVER_RANGE_CLEARANCE,
+): number {
+  return rangeTop + clearance;
+}
+
 /**
- * Where the underside of a microwave cabinet has to sit if an over-range
- * microwave is going to hang beneath it: 30" over the range, so 66" over a
- * standard 36" range. The microwave's own height doesn't change this, because
- * the 30" is measured to the cabinet, not to the bottom of the microwave.
- *
- * Over an 84" wall run that leaves an 18" bridge, which is why that is the
- * size the bridge preset comes in.
+ * Where the underside of a microwave cabinet sits so the microwave hanging
+ * beneath it lands at its clearance over the range: 73" over a 36" range for
+ * a 17" unit 20" up. Over an 84" wall run that leaves an 11" bridge.
  */
 export function bridgeBottomForMicrowave(
   rangeTop = RANGE_TOP,
-  clearance = COOKTOP_TO_MICROWAVE_CABINET,
+  clearance = MICROWAVE_OVER_RANGE_CLEARANCE,
+  microwaveHeight = OTR_MICROWAVE_HEIGHT,
 ): number {
-  return rangeTop + clearance;
+  return microwaveBottomOverRange(rangeTop, clearance) + microwaveHeight;
 }
 
 /** Standard bottom of a wall run: 18" of backsplash over a 36" counter. */

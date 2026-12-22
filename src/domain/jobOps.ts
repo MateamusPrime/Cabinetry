@@ -6,7 +6,13 @@
  */
 import type { Appliance, ApplianceKind, Cabinet, Project } from './types';
 import { normalizeDesign } from './customDesign';
-import { bridgeBottomForMicrowave, DEFAULT_WALL_TOP, makeProject } from './defaults';
+import {
+  COOKTOP_TO_MICROWAVE_CABINET,
+  DEFAULT_WALL_TOP,
+  makeProject,
+  MICROWAVE_OVER_RANGE_CLEARANCE,
+  microwaveBottomOverRange,
+} from './defaults';
 import { migrateAddress } from './address';
 import { applyWallPlacements, overlapsInPlan, projectOntoWall, roomCentre, wallFrame } from './geometry';
 
@@ -149,9 +155,78 @@ export function migrateProject(input: Project): Project {
       }
     }
   }
+  /*
+   * Over-range microwaves used to be hung with their top 30" over the range,
+   * which left about 13" over the burners. They now hang at the job's
+   * clearance to their bottom (20" unless changed). A job saved before that
+   * setting existed has every microwave the app placed sitting on the old
+   * line, so those move up to the new default, and the cabinet riding on each
+   * keeps its top and gets shorter to suit. A microwave anywhere else was put
+   * there by hand and stays.
+   */
+  if (input.defaults && input.defaults.microwaveClearance === undefined) {
+    rehangOldMicrowaves(p);
+  }
+
   applyWallPlacements(p);
 
   return p;
+}
+
+/** The space this job leaves between a range and the bottom of a microwave over it. */
+export function microwaveClearanceOf(p: Pick<Project, 'defaults'>): number {
+  const n = p.defaults?.microwaveClearance;
+  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : MICROWAVE_OVER_RANGE_CLEARANCE;
+}
+
+/** Cabinets can't be cut shorter than this when they give way over a unit. */
+const SHORTEST_CABINET = 6;
+
+function rehangOldMicrowaves(p: Project) {
+  for (const a of p.appliances ?? []) {
+    if (a.kind !== 'microwave') continue;
+    const cook = cookingUnder(p, a);
+    if (!cook) continue;
+    const cookTop = cook.mountHeight + cook.height;
+    const oldTop = a.mountHeight + a.height;
+    if (Math.abs(oldTop - (cookTop + COOKTOP_TO_MICROWAVE_CABINET)) > 1 / 32) continue;
+    const rise = microwaveBottomOverRange(cookTop, microwaveClearanceOf(p)) - a.mountHeight;
+    if (rise <= 0) continue;
+    const riding = p.cabinets.filter(
+      (c) => c.overAppliance === a.id && Math.abs((c.mountHeight ?? 54) - oldTop) < 1 / 32,
+    );
+    // Not if the cabinet over it would end up too short to build.
+    if (riding.some((c) => c.height - rise < SHORTEST_CABINET)) continue;
+    a.mountHeight += rise;
+    for (const c of riding) {
+      c.mountHeight = oldTop + rise;
+      c.height = Math.round((c.height - rise) * 16) / 16;
+    }
+  }
+}
+
+/**
+ * Where the tops of the uppers beside an appliance line up: the cabinets
+ * either side of it on its wall first, then the rest of that wall's run, then
+ * any wall run, and the standard 84" line when there are no uppers at all.
+ */
+export function runTopBeside(p: Project, app: Appliance, skipId?: string): number {
+  const top = (c: Cabinet) => (c.mountHeight ?? 54) + c.height;
+  const uppers = p.cabinets.filter(
+    (c) => c.type === 'wall' && !c.excluded && c.id !== skipId && c.overAppliance !== app.id,
+  );
+  if (app.wallId !== undefined && app.along !== undefined) {
+    const from = app.along;
+    const to = app.along + app.width;
+    const sameWall = uppers.filter((c) => c.wallId === app.wallId && c.along !== undefined);
+    const beside = sameWall.filter(
+      (c) => Math.abs((c.along ?? 0) + c.width - from) < 1.5 || Math.abs((c.along ?? 0) - to) < 1.5,
+    );
+    if (beside.length) return Math.max(...beside.map(top));
+    if (sameWall.length) return Math.max(...sameWall.map(top));
+  }
+  if (uppers.length) return Math.max(...uppers.map(top));
+  return DEFAULT_WALL_TOP;
 }
 
 /**
@@ -177,29 +252,27 @@ export function cookingUnder(p: Project, app: Appliance): Appliance | undefined 
  * Put `cab` directly on top of an appliance: same wall and spot, bottom on the
  * appliance's top, filling up to the line the wall run tops out on.
  *
- * An over-range microwave is hung where makers call for first, with its top
- * 30" over the range (66" over a 36" one), because that top is the cabinet's
- * underside. Both can still be moved by hand afterwards and move together.
+ * An over-range microwave is hung at the job's clearance over the range
+ * first (20" from the burners to its bottom unless changed), and the cabinet
+ * fills from its top up to the uppers beside it. Both can still be moved by
+ * hand afterwards and move together.
  */
 export function stackOver(p: Project, app: Appliance, cab: Cabinet): Cabinet {
   if (app.kind === 'microwave') {
     const cook = cookingUnder(p, app);
     // Only a unit hanging over the burners; a microwave drawer is left alone.
     if (cook && app.mountHeight > cook.mountHeight + cook.height) {
-      app.mountHeight = Math.max(0, bridgeBottomForMicrowave(cook.mountHeight + cook.height) - app.height);
+      app.mountHeight = microwaveBottomOverRange(cook.mountHeight + cook.height, microwaveClearanceOf(p));
     }
   }
 
   const bottom = app.mountHeight + app.height;
-  // Fill from the top of the appliance up to the line the wall run tops
-  // out on, so the fronts stay flush across the whole run. Never run past
-  // the ceiling, whatever the run says.
-  const run = p.cabinets.filter((c) => c.type === 'wall' && !c.excluded && c.id !== cab.id);
-  const runTop = run.length
-    ? Math.max(...run.map((c) => (c.mountHeight ?? 54) + c.height))
-    : DEFAULT_WALL_TOP;
+  // Fill from the top of the appliance up to the line the uppers beside it
+  // top out on, so the fronts stay flush across the run. Never run past the
+  // ceiling, whatever the run says.
+  const runTop = runTopBeside(p, app, cab.id);
   const ceiling = p.room.ceilingHeight || 96;
-  const height = Math.max(6, Math.round((Math.min(runTop, ceiling) - bottom) * 16) / 16);
+  const height = Math.max(SHORTEST_CABINET, Math.round((Math.min(runTop, ceiling) - bottom) * 16) / 16);
 
   Object.assign(cab, {
     name: `Cabinet over ${app.name.split(' ')[0]}`,

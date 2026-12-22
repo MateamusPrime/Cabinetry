@@ -237,9 +237,7 @@ describe('Dimensions3D clearances', () => {
     expect(line!.colour).toBe(LINE);
   });
 
-  it('reads a microwave hung 13" over the range as fine', async () => {
-    // Makers put the microwave's top, not its bottom, 30" over the range,
-    // so the 13" under a standard 17" unit is normal and not drawn red.
+  it('reads a new microwave as 20" over the range, in the ordinary colour', async () => {
     const st = useProject.getState();
     st.newProject('Microwave test');
     st.setActiveWall(project().room.walls[0].id);
@@ -249,7 +247,7 @@ describe('Dimensions3D clearances', () => {
     st.updateAppliance(micro.id, { pinned: true, along: range.along });
     const line = clearanceLine(await draw());
     expect(line).toBeTruthy();
-    expect(line!.spans[0] / S).toBeCloseTo(13, 4);
+    expect(line!.spans[0] / S).toBeCloseTo(20, 4);
     expect(line!.colour).toBe(LINE);
   });
 

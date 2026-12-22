@@ -27,6 +27,8 @@ import {
   makeProject,
   makeRoom,
   makeWindow,
+  microwaveBottomOverRange,
+  RANGE_TOP,
   uid,
   VIEW_PRESETS,
   wallMountHeight,
@@ -43,7 +45,7 @@ import {
   wallFrame,
 } from '../domain/geometry';
 import { cabinetNeighbours, runProblems } from '../domain/runEdits';
-import { HANGS_UNDER_CABINET, looksLikeProject, migrateProject, stackOver } from '../domain/jobOps';
+import { HANGS_UNDER_CABINET, looksLikeProject, microwaveClearanceOf, migrateProject, stackOver } from '../domain/jobOps';
 import { readJobs, writeJobs } from './jobLibrary';
 import { currentStandards } from './shopStandards';
 import { libraryCabinet } from './cabinetLibrary';
@@ -1092,7 +1094,12 @@ export const useProject = create<ProjectState>((set, get) => {
           // Nothing useful selected — land at the end of the active run.
           const wallId = selected?.wallId ?? get().activeWallId ?? p.room.walls[0]?.id;
           const isUpper = app.mountHeight >= 48;
-          app.mountHeight = preset.mountHeight;
+          // An over-range microwave goes in at this job's clearance over a
+          // standard range, not a fixed height from the preset.
+          app.mountHeight =
+            preset.kind === 'microwave' && isUpper
+              ? microwaveBottomOverRange(RANGE_TOP, microwaveClearanceOf(p))
+              : preset.mountHeight;
           app.wallId = wallId;
           app.along = [
             ...p.cabinets
@@ -1118,13 +1125,18 @@ export const useProject = create<ProjectState>((set, get) => {
         const oldTop = a.mountHeight + a.height;
         Object.assign(a, patch);
         // A cabinet sitting on the unit keeps sitting on it when the unit is
-        // raised, lowered or made taller. One set with a gap above it by hand
-        // keeps its own height.
+        // raised, lowered or made taller, and keeps its top in line with the
+        // run by giving up or taking back the difference in height. If that
+        // would leave it too short to build it rides up whole instead. One
+        // set with a gap above it by hand keeps its own height.
         const newTop = a.mountHeight + a.height;
         if (newTop !== oldTop) {
           for (const c of p.cabinets) {
             if (c.overAppliance !== a.id) continue;
-            if (Math.abs((c.mountHeight ?? 54) - oldTop) < 1 / 32) c.mountHeight = newTop;
+            if (Math.abs((c.mountHeight ?? 54) - oldTop) >= 1 / 32) continue;
+            const height = Math.round((c.height - (newTop - oldTop)) * 16) / 16;
+            if (height >= 6) c.height = height;
+            c.mountHeight = newTop;
           }
         }
         // Moving it along the wall has to re-derive x/z or the unit edits in
