@@ -21,11 +21,13 @@ import {
   starterDesign,
   stretchDesign,
   syncDesignToSize,
+  normalizeDesign,
+  customPartInputs,
   thicknessMismatch,
   withThickness,
 } from '../customDesign';
 import { designFromCabinet } from '../designFromCabinet';
-import { generateCabinetParts, generateProjectParts } from '../partsGenerator';
+import { cornerBlockShape, generateCabinetParts, generateProjectParts, specFor } from '../partsGenerator';
 import { buildCabinetGeometry } from '../geometry';
 import { computeEstimate } from '../estimate';
 import { buildTakeoff } from '../nesting';
@@ -289,6 +291,86 @@ describe('My cabinets', () => {
     const item = makeLibraryCabinet(designed(project), 'Box');
     const back = normalizeLibraryCabinet(JSON.parse(JSON.stringify(item)), item.id)!;
     expect(back.cabinet.design!.parts).toHaveLength(item.cabinet.design!.parts.length);
+  });
+});
+
+describe('squaring blocks in a designed cabinet', () => {
+  const withBlocks = () => {
+    const project = makeProject('Braces');
+    project.defaults.cornerBlocks = true;
+    const cab = makeCabinet('base', project, { width: 30 });
+    project.cabinets = [cab];
+    return { project, cab };
+  };
+
+  it('carry over as braces when a cabinet is broken into parts', () => {
+    const { project, cab } = withBlocks();
+    const made = designFromCabinet(cab, project);
+    const blocks = made.parts.filter((p) => p.kind === 'block');
+    expect(blocks).toHaveLength(2);
+    expect(made.skipped.some((s) => /block/i.test(s))).toBe(false);
+    const shape = cornerBlockShape(specFor(cab, project.defaults));
+    for (const b of blocks) {
+      expect(b.braceGap).toBeCloseTo(shape.gap, 6);
+      expect(b.w).toBeCloseTo(shape.reach, 6);
+      expect(b.d).toBeCloseTo(shape.reach, 6);
+    }
+    // The designed cabinet draws them to the same outline and cuts the same parts.
+    const designed: Cabinet = { ...cab, design: { parts: made.parts } };
+    const drawn = buildCabinetGeometry(designed, project).filter((b) => b.role === 'block');
+    const recipe = buildCabinetGeometry(cab, project).filter((b) => b.role === 'block');
+    expect(drawn).toHaveLength(2);
+    const outline = (bs: typeof drawn) => bs.map((b) => b.polygon!.map(([x, z]) => [+x.toFixed(4), +z.toFixed(4)])).sort();
+    expect(outline(drawn)).toEqual(outline(recipe));
+    const cut = generateCabinetParts(designed, project).parts.filter((p) => p.category === 'cornerBlock');
+    const total = cut.reduce((n, p) => n + p.qty, 0);
+    expect(total).toBe(2);
+    for (const p of cut) {
+      // The cut list rounds to the nearest 1/32".
+      expect(Math.abs(p.length - shape.longEdge)).toBeLessThan(1 / 32);
+      expect(Math.abs(p.width - shape.rip)).toBeLessThan(1 / 32);
+    }
+  });
+
+  it('start a from-scratch base when the job uses them, and leave walls without', () => {
+    const base = starterDesign('base', { width: 30, height: 34.5, depth: 24 }, 0.75, 0.25, { rip: 4, gap: 2 });
+    const braces = base.parts.filter((p) => p.kind === 'block');
+    expect(braces).toHaveLength(2);
+    expect(braces.every((p) => p.braceGap === 2 && p.y === 34.5 - 0.75)).toBe(true);
+    expect(starterDesign('base', { width: 30, height: 34.5, depth: 24 }).parts.some((p) => p.kind === 'block')).toBe(false);
+    expect(starterDesign('wall', { width: 30, height: 30, depth: 12 }, 0.75, 0.25, { rip: 4, gap: 2 }).parts.some((p) => p.kind === 'block')).toBe(false);
+  });
+
+  it('add a block in the designer as a brace in the back corner', () => {
+    const p = partForCabinet('block', { width: 30, height: 34.5, depth: 24, type: 'base' });
+    expect(p.braceGap).toBe(2);
+    expect(p.h).toBe(0.75);
+    expect(p.y).toBeCloseTo(34.5 - 0.75, 6);
+  });
+
+  it('turn to suit the corner they sit in', () => {
+    const { project, cab } = withBlocks();
+    const right = makePart('block', { x: 30 - 0.75 - 8, y: 33.75, z: 1, w: 8, h: 0.75, d: 8, braceGap: 2 });
+    const drawn = buildCabinetGeometry({ ...cab, design: { parts: [right] } }, project)[0];
+    // The open corner is at the right side and the back.
+    const pts = drawn.polygon!;
+    expect(pts.some(([x, z]) => x === 30 - 0.75 && z === 1 + 2)).toBe(true);
+    expect(pts.some(([x, z]) => x === 30 - 0.75 - 2 && z === 1)).toBe(true);
+  });
+
+  it('keep the brace through save and load, and only on blocks', () => {
+    const brace = makePart('block', { braceGap: 2, w: 8, d: 8, h: 0.75 });
+    const shelf = { ...makePart('shelf'), braceGap: 2 } as CustomPart;
+    const back = normalizeDesign(JSON.parse(JSON.stringify({ parts: [brace, shelf] })))!;
+    expect(back.parts[0].braceGap).toBe(2);
+    expect('braceGap' in back.parts[1]).toBe(false);
+  });
+
+  it('cut a plain block at its own size', () => {
+    const { project, cab } = withBlocks();
+    const plain = makePart('block', { w: 3, h: 3, d: 3, grain: 'none' });
+    const { inputs } = customPartInputs({ ...cab, design: { parts: [plain] } }, project, specFor(cab, project.defaults));
+    expect(inputs[0]).toMatchObject({ length: 3, width: 3 });
   });
 });
 

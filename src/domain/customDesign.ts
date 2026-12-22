@@ -37,6 +37,39 @@ export const MIN_PART_SIZE = 1 / 16;
 export const sizeAlong = (p: CustomPart, a: Axis) => p[SIZE_OF[a]];
 export const posAlong = (p: CustomPart, a: Axis) => p[POS_OF[a]];
 
+/**
+ * A squaring brace's outline in plan ([x, z] points), filling the part's box.
+ * The open corner is the one nearest the cabinet's side and its back or front,
+ * so a brace mirrored or moved to another corner turns to suit.
+ */
+export function bracePolygon(p: CustomPart, cabinet: Pick<Cabinet, 'width' | 'depth'>): [number, number][] {
+  const gap = Math.max(0, p.braceGap ?? 0);
+  const reach = Math.max(gap + 1 / 8, Math.min(p.w, p.d));
+  const atLeft = p.x + p.w / 2 < cabinet.width / 2;
+  const atBack = p.z + p.d / 2 < cabinet.depth / 2;
+  const x = atLeft ? p.x : p.x + p.w;
+  const z = atBack ? p.z : p.z + p.d;
+  const dx = atLeft ? 1 : -1;
+  const dz = atBack ? 1 : -1;
+  return [
+    [x + dx * gap, z],
+    [x + dx * reach, z],
+    [x, z + dz * reach],
+    [x, z + dz * gap],
+  ];
+}
+
+/** Rip width and long edge of a squaring brace part, for the cut list. */
+export function braceCut(p: CustomPart): { rip: number; longEdge: number } {
+  const gap = Math.max(0, p.braceGap ?? 0);
+  const reach = Math.min(p.w, p.d);
+  return { rip: Math.max(0.5, (reach - gap) / Math.SQRT2), longEdge: reach * Math.SQRT2 };
+}
+
+/** The usual squaring brace: a 4" rip with a 2" screw hole. */
+export const DEFAULT_BRACE = { rip: 4, gap: 2 };
+const braceReach = (b: { rip: number; gap: number }) => b.gap + b.rip * Math.SQRT2;
+
 const newId = () => `cp${Math.random().toString(36).slice(2, 9)}`;
 
 export interface KindInfo {
@@ -389,23 +422,40 @@ export function customPartInputs(
           `The cut list cuts it at ${formatFrac(off.stock)}".`,
       );
     }
-    const notches = partNotches(p, parts);
-    // Designs saved before the notch was worked out carry it as a loose note.
-    const ownNote = notches.length && p.notes === LEGACY_TOE_NOTE ? undefined : p.notes;
-    const notes = [ownNote, ...notches.map(notchNote)].filter(Boolean).join('. ');
-    const cut = cutNotches(notches, length, width);
-    inputs.push({
-      name: p.name || info.label,
-      category: info.category,
-      materialId,
-      length: sizeAlong(p, length),
-      width: sizeAlong(p, width),
-      qty: 1,
-      grain: p.grain === 'none' ? 'none' : 'length',
-      banded: bandFlags(p, length, width),
-      notes: notes || undefined,
-      ...(cut.length ? { notches: cut } : {}),
-    });
+    if (p.kind === 'block' && p.braceGap !== undefined) {
+      const b = braceCut(p);
+      inputs.push({
+        name: p.name || info.label,
+        category: info.category,
+        materialId,
+        length: b.longEdge,
+        width: b.rip,
+        qty: 1,
+        grain: 'length',
+        banded: bandFlags(p, length, width),
+        notes:
+          p.notes ??
+          `${formatFrac(snap32(b.rip))}" rip, both ends cut 45° the opposite way, ${formatFrac(snap32(p.braceGap))}" short of the corner to leave a screw hole`,
+      });
+    } else {
+      const notches = partNotches(p, parts);
+      // Designs saved before the notch was worked out carry it as a loose note.
+      const ownNote = notches.length && p.notes === LEGACY_TOE_NOTE ? undefined : p.notes;
+      const notes = [ownNote, ...notches.map(notchNote)].filter(Boolean).join('. ');
+      const cut = cutNotches(notches, length, width);
+      inputs.push({
+        name: p.name || info.label,
+        category: info.category,
+        materialId,
+        length: sizeAlong(p, length),
+        width: sizeAlong(p, width),
+        qty: 1,
+        grain: p.grain === 'none' ? 'none' : 'length',
+        banded: bandFlags(p, length, width),
+        notes: notes || undefined,
+        ...(cut.length ? { notches: cut } : {}),
+      });
+    }
 
     if (p.kind === 'drawerFront' && p.drawerBox) {
       const spec2 = spec;
@@ -673,8 +723,22 @@ export function partForCabinet(
       return makePart(kind, { name: name('Filler'), x: W, y: kick, z: D - t, w: 3, h: H - kick, d: t, grain: 'y', slot: 'face' });
     case 'finishedPanel':
       return makePart(kind, { name: name('Finished panel'), x: W, y: 0, z: 0, w: t, h: H, d: D + t, grain: 'y', slot: 'face' });
-    case 'block':
-      return makePart(kind, { name: name('Block'), x: t, y: H - t - 3, z: t, w: 3, h: 3, d: 3, grain: 'none' });
+    case 'block': {
+      // A squaring brace laid flat across the back left corner, in front of
+      // the back stretcher and level with the top.
+      const reach = braceReach(DEFAULT_BRACE);
+      return makePart(kind, {
+        name: name('Squaring block'),
+        x: t,
+        y: H - t,
+        z: t + 0.25,
+        w: reach,
+        h: t,
+        d: reach,
+        grain: 'none',
+        braceGap: DEFAULT_BRACE.gap,
+      });
+    }
   }
 }
 
@@ -710,6 +774,8 @@ export function starterDesign(
   size: { width: number; height: number; depth: number },
   t = 0.75,
   bt = 0.25,
+  /** Squaring braces for the back corners of a base, when the job uses them. */
+  blocks?: { rip: number; gap: number },
 ): CustomDesign {
   const { width: W, height: H, depth: D } = size;
   const kick = type === 'wall' ? 0 : 4;
@@ -727,6 +793,14 @@ export function starterDesign(
       makePart('stretcher', { name: 'Front stretcher', x: t, y: H - t, z: D - 4, w: inW, h: t, d: 4, grain: 'x' }),
       makePart('stretcher', { name: 'Back stretcher', x: t, y: H - 4, z: bt, w: inW, h: 4, d: t, grain: 'x' }),
     );
+    if (blocks) {
+      const reach = Math.min(braceReach(blocks), inW / 2);
+      for (const [label, x] of [['Squaring block left', t], ['Squaring block right', W - t - reach]] as const) {
+        parts.push(
+          makePart('block', { name: label, x, y: H - t, z: bt + t, w: reach, h: t, d: reach, grain: 'none', braceGap: blocks.gap }),
+        );
+      }
+    }
   }
   if (kick > 0) {
     parts.push(makePart('toeKick', { name: 'Toe kick', x: t, y: 0, z: D - 3 - t, w: inW, h: kick, d: t, grain: 'x' }));
@@ -795,6 +869,13 @@ export function normalizeDesign(raw: unknown): CustomDesign | undefined {
         grain: (['x', 'y', 'z', 'none'] as const).includes(p.grain) ? p.grain : base.grain,
         edges: (['none', 'front', 'all'] as const).includes(p.edges) ? p.edges : base.edges,
       };
+    })
+    .map((p) => {
+      // Only a block can be a brace, and only with a usable gap.
+      const ok = p.kind === 'block' && typeof p.braceGap === 'number' && Number.isFinite(p.braceGap) && p.braceGap >= 0;
+      if (ok || p.braceGap === undefined) return p;
+      const { braceGap: _dropped, ...rest } = p;
+      return rest;
     });
   return { parts };
 }

@@ -434,6 +434,12 @@ export interface CustomPart {
   boxDepth?: number;
   /** Shelves only: sits on pins, so the estimate counts four. */
   adjustable?: boolean;
+  /**
+   * Blocks only: a corner squaring block, laid flat and drawn as a 45° brace
+   * across its box in plan, stopping this far short of the corner nearest
+   * the cabinet's side and back. Left out, a block is a plain solid block.
+   */
+  braceGap?: number;
   notes?: string;
 }
 

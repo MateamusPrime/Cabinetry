@@ -14,6 +14,26 @@ import { PanelGeometry } from '../NotchedGeometry';
  */
 const S = 1 / 12;
 
+/**
+ * A flat part drawn to its plan outline instead of its box, such as a
+ * squaring brace with its ends cut at 45°. Centred on its own thickness, so
+ * the mesh sits at the part's height with x and z taken from the outline.
+ */
+function FlatOutline({ polygon, thickness }: { polygon: [number, number][]; thickness: number }) {
+  const geometry = useMemo(() => {
+    const shape = new THREE.Shape();
+    shape.moveTo(polygon[0][0], polygon[0][1]);
+    for (let i = 1; i < polygon.length; i++) shape.lineTo(polygon[i][0], polygon[i][1]);
+    shape.closePath();
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+    geo.rotateX(Math.PI / 2);
+    geo.translate(0, thickness / 2, 0);
+    geo.scale(S, S, S);
+    return geo;
+  }, [polygon, thickness]);
+  return <primitive object={geometry} attach="geometry" />;
+}
+
 export type GizmoMode = 'translate' | 'scale';
 
 /** A part moved or resized by the gizmo, worked out from the mesh it drives. */
@@ -162,7 +182,7 @@ export function DesignerScene({
           <mesh
             key={b.key}
             name={b.partId}
-            position={[b.pos[0] * S, b.pos[1] * S, b.pos[2] * S]}
+            position={b.polygon ? [0, b.pos[1] * S, 0] : [b.pos[0] * S, b.pos[1] * S, b.pos[2] * S]}
             castShadow
             receiveShadow
             onClick={(e) => {
@@ -170,7 +190,11 @@ export function DesignerScene({
               onSelect(b.partId ?? null);
             }}
           >
-            <PanelGeometry size={b.size} profile={b.profile} scale={S} />
+            {b.polygon ? (
+              <FlatOutline polygon={b.polygon} thickness={b.size[1]} />
+            ) : (
+              <PanelGeometry size={b.size} profile={b.profile} scale={S} />
+            )}
             <meshStandardMaterial
               color={b.color}
               roughness={isFront ? 0.45 : 0.72}

@@ -35,7 +35,7 @@ import {
   COOKTOP_TO_OVERHEAD_UNIT,
 } from './defaults';
 import { formatFrac } from './units';
-import { PART_KINDS, drawerBoxSize, partAxes, partMaterialId, partNotches } from './customDesign';
+import { PART_KINDS, bracePolygon, drawerBoxSize, partAxes, partMaterialId, partNotches } from './customDesign';
 
 export type BoxRole =
   | 'box'
@@ -204,6 +204,21 @@ export function buildCabinetGeometry(
       const isFront = info.role === 'door' || info.role === 'drawerFront';
       // A front with a box behind it slides out with that box.
       const drawer = part.kind === 'drawerFront' && part.drawerBox ? drawerNo++ : undefined;
+      if (part.kind === 'block' && part.braceGap !== undefined) {
+        // A squaring brace: drawn to its 45° outline, laid flat, a shade
+        // darker than the box so it reads against the stretchers.
+        out.push({
+          key: `${cabinet.id}-part-${part.id}`,
+          role: info.role,
+          pos: [part.x + part.w / 2, yBase + part.y + part.h / 2, part.z + part.d / 2],
+          size: [part.w, part.h, part.d],
+          color: darken(colorFor(partMaterialId(cabinet, part, project), part.slot), 0.45),
+          label: part.name,
+          partId: part.id,
+          polygon: bracePolygon(part, cabinet),
+        });
+        continue;
+      }
       if (!(isFront && opts.showDoors === false)) {
         const notches = partNotches(part, cabinet.design.parts);
         out.push({
