@@ -77,7 +77,7 @@ describe('corner squaring blocks', () => {
     expect(generateCabinetParts(cab, project).parts.some((p) => p.category === 'cornerBlock')).toBe(false);
   });
 
-  it('cut four braces from a rip, ends at 45° and short of the corner, when on for the job', () => {
+  it('cut two braces from a rip, ends at 45° and short of the corner, when on for the job', () => {
     const { project, cab } = setup();
     project.defaults.cornerBlocks = true;
     project.defaults.cornerBlockSize = 4;
@@ -86,9 +86,9 @@ describe('corner squaring blocks', () => {
     expect(blocks).toHaveLength(1);
     // Long edge = (gap + rip * sqrt2) * sqrt2 = 2 * rip + gap * sqrt2.
     expect(blocks[0].length).toBeCloseTo(8 + 2 * Math.SQRT2, 1);
-    expect(blocks[0]).toMatchObject({ width: 4, qty: 4, materialId: cab.boxMaterialId });
+    expect(blocks[0]).toMatchObject({ width: 4, qty: 2, materialId: cab.boxMaterialId });
     expect(blocks[0].notes).toMatch(/screw hole/);
-    expect(blocks[0].notes).toMatch(/stretchers/);
+    expect(blocks[0].notes).toMatch(/rear stretcher/);
     const shape = cornerBlockShape(specFor(cab, project.defaults));
     expect(shape.reach - shape.gap).toBeCloseTo(4 * Math.SQRT2, 6);
   });
@@ -106,25 +106,24 @@ describe('corner squaring blocks', () => {
     expect(generateCabinetParts(cab, project).parts.some((p) => p.category === 'cornerBlock')).toBe(false);
   });
 
-  it('are drawn as four braces laid flat across the top corners, leaving the corner open', () => {
+  it('are drawn as two braces laid flat against the rear stretcher, leaving the corner open', () => {
     const { project, cab } = setup({ joinery: { cornerBlocks: true } });
     const spec = specFor(cab, project.defaults);
     const t = materialThickness(project.materials, cab.boxMaterialId);
-    const blocks = buildCabinetGeometry(cab, project).filter((b) => b.role === 'block');
-    expect(blocks).toHaveLength(4);
+    const boxes = buildCabinetGeometry(cab, project);
+    const blocks = boxes.filter((b) => b.role === 'block');
+    expect(blocks).toHaveLength(2);
+    expect(blocks.every((b) => /rear/.test(b.label ?? ''))).toBe(true);
+    const rear = boxes.find((b) => b.label === 'Rear stretcher')!;
+    const rearFace = rear.pos[2] + rear.size[2] / 2;
     for (const b of blocks) {
       // A plan outline extruded the stock thickness, flush with the top.
       expect(b.polygon).toHaveLength(4);
       expect(b.size[1]).toBeCloseTo(t, 6);
       expect(b.pos[1] + t / 2).toBeCloseTo(cab.height, 6);
-      // Front ones tuck behind the flat front stretcher, rear ones in front of
-      // the rear stretcher standing on the back.
+      // Tight to the front face of the rear stretcher standing on the back.
       const zs = b.polygon!.map((p) => p[1]);
-      if (/front/.test(b.label ?? '')) {
-        expect(Math.max(...zs)).toBeCloseTo(cab.depth - spec.stretcherWidth, 1);
-      } else {
-        expect(Math.max(...zs)).toBeLessThan(cab.depth / 2);
-      }
+      expect(Math.min(...zs)).toBeCloseTo(rearFace, 6);
       // No point of it touches the inside corner itself.
       const xs = b.polygon!.map((p) => p[0]);
       const sideX = xs.find((x, i) => xs.indexOf(x) !== i)!;
