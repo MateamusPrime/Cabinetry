@@ -2,6 +2,8 @@ import { addressLines, isAddressEmpty } from '../domain/address';
 import { useMemo, useState } from 'react';
 import { useProject } from '../store/useProject';
 import { computeEstimate, linearFeet } from '../domain/estimate';
+import { countThicknessFixes } from '../domain/customDesign';
+import { specFor } from '../domain/partsGenerator';
 import { formatFrac, money } from '../domain/units';
 import type { CostLine } from '../domain/estimate';
 import { NumInput, PctInput, Toggle } from './Inputs';
@@ -54,6 +56,8 @@ export function EstimateView() {
   const [mode, setMode] = useState<'internal' | 'client'>('internal');
 
   const est = useMemo(() => computeEstimate(project), [project]);
+  const matchThickness = useProject((s) => s.matchStockThickness);
+  const thicknessFixes = useMemo(() => countThicknessFixes(project, (c) => specFor(c, project.defaults)), [project]);
   const lf = linearFeet(project.cabinets);
   const totalLf = lf.base + lf.wall + lf.tall;
 
@@ -97,6 +101,11 @@ export function EstimateView() {
               <li key={i}>{w}</li>
             ))}
           </ul>
+          {thicknessFixes > 0 && (
+            <button className="sm" onClick={() => matchThickness()}>
+              Match material thickness ({thicknessFixes} part{thicknessFixes === 1 ? '' : 's'})
+            </button>
+          )}
         </div>
       )}
 

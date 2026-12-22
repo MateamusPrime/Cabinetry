@@ -108,6 +108,100 @@ export function partAxes(p: CustomPart): { thick: Axis; length: Axis; width: Axi
   return { thick, length, width };
 }
 
+/**
+ * Whether a cut-list part is a face frame piece planed to the shop's face frame
+ * thickness. Frame stock is bought as rough S2S boards (13/16" for 4/4) and
+ * planed down, so the frame is cut at Settings > Construction > Face frame
+ * thickness rather than at the board's thickness. A frame piece cut from some
+ * other material than the cabinet's face stock keeps that material's size.
+ */
+export function cutsAtFrameThickness(
+  category: PartCategory,
+  materialId: string,
+  cabinet: Pick<Cabinet, 'faceMaterialId'>,
+  spec: Pick<ConstructionSpec, 'construction'>,
+): boolean {
+  return materialId === cabinet.faceMaterialId && spec.construction === 'faceFrame' && category.startsWith('faceFrame');
+}
+
+/** How thick the cut list cuts a designed part: the thickness it should be drawn at. */
+export function partStockThickness(
+  cabinet: Cabinet,
+  part: CustomPart,
+  project: Pick<Project, 'materials'>,
+  spec: Pick<ConstructionSpec, 'construction' | 'frameThickness'>,
+): number {
+  const materialId = partMaterialId(cabinet, part, project);
+  const category = (PART_KINDS[part.kind] ?? PART_KINDS.side).category;
+  return cutsAtFrameThickness(category, materialId, cabinet, spec)
+    ? spec.frameThickness
+    : materialThickness(project.materials, materialId);
+}
+
+/** Whether a part is drawn at a thickness the cut list will not cut it at. Blocks are exempt. */
+export function thicknessMismatch(
+  cabinet: Cabinet,
+  part: CustomPart,
+  project: Pick<Project, 'materials'>,
+  spec: Pick<ConstructionSpec, 'construction' | 'frameThickness'>,
+): { drawn: number; stock: number } | null {
+  if (part.kind === 'block') return null;
+  const stock = partStockThickness(cabinet, part, project, spec);
+  const drawn = sizeAlong(part, partAxes(part).thick);
+  return Math.abs(drawn - stock) > 1 / 32 ? { drawn, stock } : null;
+}
+
+/**
+ * The part at a new thickness, keeping the face that shows. A part in the
+ * front half of the cabinet keeps its front face (a face frame stays flush to
+ * the front of the box); one in the back half keeps its back. Side to side and
+ * up and down work the same way, keeping the outside face where it was.
+ */
+export function withThickness(
+  part: CustomPart,
+  thickness: number,
+  cabinet: Pick<Cabinet, 'width' | 'height' | 'depth'>,
+): CustomPart {
+  const a = partAxes(part).thick;
+  const size = sizeAlong(part, a);
+  if (Math.abs(size - thickness) < 1e-9) return part;
+  const pos = posAlong(part, a);
+  const extent = a === 'x' ? cabinet.width : a === 'y' ? cabinet.height : cabinet.depth;
+  const keepFar = pos + size / 2 > extent / 2;
+  const next = keepFar ? pos + size - thickness : pos;
+  return { ...part, [SIZE_OF[a]]: thickness, [POS_OF[a]]: next };
+}
+
+/**
+ * Every part of a designed cabinet redrawn at the thickness the cut list cuts
+ * it at. Parts already right come back unchanged. `changed` counts the rest.
+ */
+export function matchStockThickness(
+  cabinet: Cabinet,
+  project: Pick<Project, 'materials'>,
+  spec: Pick<ConstructionSpec, 'construction' | 'frameThickness'>,
+  parts: CustomPart[] = cabinet.design?.parts ?? [],
+): { parts: CustomPart[]; changed: number } {
+  let changed = 0;
+  const out = parts.map((p) => {
+    const off = thicknessMismatch(cabinet, p, project, spec);
+    if (!off) return p;
+    changed++;
+    return withThickness(p, off.stock, cabinet);
+  });
+  return { parts: out, changed };
+}
+
+/** How many designed parts in the job are drawn at a thickness the cut list will not cut them at. */
+export function countThicknessFixes(
+  project: Pick<Project, 'materials' | 'cabinets'>,
+  specOf: (c: Cabinet) => Pick<ConstructionSpec, 'construction' | 'frameThickness'>,
+): number {
+  return project.cabinets
+    .filter((c) => c.design)
+    .reduce((n, c) => n + matchStockThickness(c, project, specOf(c)).changed, 0);
+}
+
 /** Banding flags in the cut list's terms: front/back run along the width, left/right along the length. */
 function bandFlags(p: CustomPart, length: Axis, width: Axis): EdgeFlags {
   if (p.edges === 'all') return { front: true, back: true, left: true, right: true };
@@ -257,14 +351,16 @@ export function customPartInputs(
   for (const p of parts) {
     const info = PART_KINDS[p.kind] ?? PART_KINDS.side;
     const materialId = partMaterialId(cabinet, p, project);
-    const { thick, length, width } = partAxes(p);
-    const stock = materialThickness(project.materials, materialId);
-    const drawn = sizeAlong(p, thick);
-    if (Math.abs(drawn - stock) > 1 / 32 && info.category !== 'cornerBlock') {
+    const { length, width } = partAxes(p);
+    const off = info.category === 'cornerBlock' ? null : thicknessMismatch(cabinet, p, project, spec);
+    if (off) {
       const mat = findMaterial(project.materials, materialId);
+      const what = cutsAtFrameThickness(info.category, materialId, cabinet, spec)
+        ? `face frames are ${formatFrac(off.stock)}" (Settings > Construction)`
+        : `${mat?.name ?? 'its material'} is ${formatFrac(off.stock)}"`;
       warnings.push(
-        `${cabinet.name}: "${p.name}" is drawn ${formatFrac(drawn)}" thick but ${mat?.name ?? 'its material'} is ` +
-          `${formatFrac(stock)}". The cut list uses the material's thickness.`,
+        `${cabinet.name}: "${p.name}" is drawn ${formatFrac(off.drawn)}" thick but ${what}. ` +
+          `The cut list cuts it at ${formatFrac(off.stock)}".`,
       );
     }
     const notches = partNotches(p, parts);

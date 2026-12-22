@@ -6,9 +6,12 @@ import {
   overlappingParts,
   PART_KIND_ORDER,
   PART_KINDS,
+  matchStockThickness,
   partForCabinet,
+  partStockThickness,
+  withThickness,
 } from '../../domain/customDesign';
-import { generateCabinetParts } from '../../domain/partsGenerator';
+import { generateCabinetParts, specFor } from '../../domain/partsGenerator';
 import { materialThickness } from '../../domain/materials';
 import { formatFrac } from '../../domain/units';
 import { useProject } from '../../store/useProject';
@@ -176,8 +179,11 @@ function Designer({ cabinet, project }: { cabinet: Cabinet; project: Project }) 
   };
   const t = materialThickness(project.materials, cabinet.boxMaterialId);
 
+  const spec = specFor(cabinet, project.defaults);
   const addPart = (kind: CustomPartKind) => {
-    const p = partForCabinet(kind, cabinet, t);
+    // A new part comes in at the thickness the cut list will cut it at.
+    const drawn = partForCabinet(kind, cabinet, t);
+    const p = kind === 'block' ? drawn : withThickness(drawn, partStockThickness(cabinet, drawn, project, spec), cabinet);
     edit((ps) => [...ps, p], null);
     setPartId(p.id);
   };
@@ -233,6 +239,8 @@ function Designer({ cabinet, project }: { cabinet: Cabinet; project: Project }) 
 
   const { parts: cut, warnings } = useMemo(() => generateCabinetParts(cabinet, project), [cabinet, project]);
   const overlaps = useMemo(() => overlappingParts(parts), [parts]);
+  const matchThickness = useProject((s) => s.matchStockThickness);
+  const thicknessFixes = matchStockThickness(cabinet, project, spec).changed;
   const overlapIds = new Set(overlaps.flatMap(([a, b]) => [a.id, b.id]));
 
   const flat = (v: FlatView) => (
@@ -414,6 +422,11 @@ function Designer({ cabinet, project }: { cabinet: Cabinet; project: Project }) 
                   <li key={i}>{w.replace(`${cabinet.name}: `, '')}</li>
                 ))}
               </ul>
+              {thicknessFixes > 0 && (
+                <button className="sm" onClick={() => matchThickness(cabinet.id)}>
+                  Match material thickness ({thicknessFixes} part{thicknessFixes === 1 ? '' : 's'})
+                </button>
+              )}
               {overlaps.length > 0 && (
                 <div className="field-hint">Parts may run into each other up to a dado's depth without a warning.</div>
               )}
