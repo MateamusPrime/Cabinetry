@@ -400,7 +400,7 @@ function Designer({ cabinet, project }: { cabinet: Cabinet; project: Project }) 
           {selected ? (
             <>
               <div className="section-title">{selected.name || 'Part'}</div>
-              <PartInspector cabinet={cabinet} project={project} part={selected} onChange={patchSelected} />
+              <PartInspector cabinet={cabinet} project={project} part={selected} parts={parts} onChange={patchSelected} />
             </>
           ) : (
             <div className="field-hint">Pick a part in the list or in a view to change it.</div>

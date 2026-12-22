@@ -3,8 +3,9 @@ import { Canvas } from '@react-three/fiber';
 import { Edges, OrbitControls, TransformControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Cabinet, CustomPart, Project } from '../../domain/types';
-import { buildCabinetGeometry } from '../../domain/geometry';
-import { MIN_PART_SIZE, snapTo } from '../../domain/customDesign';
+import { buildCabinetGeometry, type Box3D } from '../../domain/geometry';
+import { MIN_PART_SIZE, partAxes, partNotches, snapTo } from '../../domain/customDesign';
+import { PanelGeometry } from '../NotchedGeometry';
 
 /**
  * The designer's 3D view. Click a part to pick it, then drag the arrows to
@@ -44,6 +45,7 @@ export function partFromMesh(
 
 function SelectedPart({
   part,
+  profile,
   color,
   yBase,
   mode,
@@ -52,6 +54,7 @@ function SelectedPart({
   onCommit,
 }: {
   part: CustomPart;
+  profile?: Box3D['profile'];
   color: string;
   yBase: number;
   mode: GizmoMode;
@@ -72,7 +75,7 @@ function SelectedPart({
         position={[(part.x + part.w / 2) * S, (yBase + part.y + part.h / 2) * S, (part.z + part.d / 2) * S]}
         castShadow
       >
-        <boxGeometry args={[part.w * S, part.h * S, part.d * S]} />
+        <PanelGeometry size={[part.w, part.h, part.d]} profile={profile} scale={S} />
         <meshStandardMaterial color={new THREE.Color(color).lerp(new THREE.Color('#f0b970'), 0.4)} emissive="#3a2a10" />
         <Edges color="#1f6f4a" />
       </mesh>
@@ -141,6 +144,11 @@ export function DesignerScene({
   // A drawer front's box carries the front's id so a click on it picks the
   // front, but it is not the part being moved, so it stays drawn.
   const selBox = boxes.find((b) => b.partId === selectedId && b.role !== 'drawerBox');
+  const selectedProfile = useMemo(() => {
+    if (!selected) return undefined;
+    const notches = partNotches(selected, parts);
+    return notches.length ? { thick: partAxes(selected).thick, notches: notches.map((n) => n.notch) } : undefined;
+  }, [selected, parts]);
 
   return (
     <>
@@ -162,7 +170,7 @@ export function DesignerScene({
               onSelect(b.partId ?? null);
             }}
           >
-            <boxGeometry args={[b.size[0] * S, b.size[1] * S, b.size[2] * S]} />
+            <PanelGeometry size={b.size} profile={b.profile} scale={S} />
             <meshStandardMaterial
               color={b.color}
               roughness={isFront ? 0.45 : 0.72}
@@ -178,6 +186,7 @@ export function DesignerScene({
         <SelectedPart
           key={`${selected.id}-${mode}`}
           part={selected}
+          profile={selectedProfile}
           color={selBox?.color ?? '#d8c19b'}
           yBase={yBase}
           mode={mode}

@@ -1,10 +1,13 @@
 import type { Cabinet, CustomPart, CustomPartKind, MaterialSlot, Project } from '../../domain/types';
 import {
   drawerBoxSize,
+  fitDivider,
+  notchNote,
   PART_KIND_ORDER,
   PART_KINDS,
   partAxes,
   partMaterialId,
+  partNotches,
   SLOT_LABEL,
 } from '../../domain/customDesign';
 import { materialThickness } from '../../domain/materials';
@@ -19,11 +22,14 @@ export function PartInspector({
   cabinet,
   project,
   part,
+  parts = cabinet.design?.parts ?? [],
   onChange,
 }: {
   cabinet: Cabinet;
   project: Project;
   part: CustomPart;
+  /** Every part of the design, for what this one meets. */
+  parts?: CustomPart[];
   onChange: (patch: Partial<CustomPart>) => void;
 }) {
   const materialId = partMaterialId(cabinet, part, project);
@@ -137,6 +143,30 @@ export function PartInspector({
         </div>
       )}
 
+      {part.kind === 'divider' &&
+        (() => {
+          const notches = partNotches(part, parts);
+          const fit = fitDivider(part, parts);
+          const fits = fit.y === part.y && fit.h === part.h && fit.z === part.z && fit.d === part.d;
+          return (
+            <>
+              {notches.length > 0 ? (
+                <ul className="field-hint" style={{ margin: 0, paddingLeft: 18 }}>
+                  {notches.map((n) => (
+                    <li key={n.forId}>{notchNote(n)}</li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="field-hint">Where it runs through a stretcher at a corner, it is notched around it.</div>
+              )}
+              {!fits && (
+                <button className="sm" onClick={() => onChange({ y: fit.y, h: fit.h, z: fit.z, d: fit.d })}>
+                  Run it full height, back to front
+                </button>
+              )}
+            </>
+          );
+        })()}
       {part.kind === 'door' && (
         <Field label="Hinged on">
           <Select<'left' | 'right'>

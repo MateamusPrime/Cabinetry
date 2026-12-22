@@ -3,6 +3,7 @@ import type {
   BarTop,
   Cabinet,
   ConstructionSpec,
+  CornerNotch,
   JoineryOverride,
   EdgeFlags,
   Material,
@@ -632,6 +633,7 @@ interface PartInput {
   grain: Part['grain'];
   banded?: EdgeFlags;
   notes?: string;
+  notches?: CornerNotch[];
 }
 
 export interface CabinetParts {
@@ -884,6 +886,7 @@ export function generateCabinetParts(
       grain: p.grain,
       banded: p.banded ?? NONE,
       notes: p.notes,
+      ...(p.notches?.length ? { notches: p.notches } : {}),
     });
   };
 

@@ -1,4 +1,6 @@
 import type {
+  Axis,
+  CornerNotch,
   Appliance,
   BarTop,
   Cabinet,
@@ -33,7 +35,7 @@ import {
   COOKTOP_TO_OVERHEAD_UNIT,
 } from './defaults';
 import { formatFrac } from './units';
-import { PART_KINDS, drawerBoxSize, partMaterialId } from './customDesign';
+import { PART_KINDS, drawerBoxSize, partAxes, partMaterialId, partNotches } from './customDesign';
 
 export type BoxRole =
   | 'box'
@@ -70,6 +72,13 @@ export interface Box3D {
    * `pos` still gives the vertical centre and `size[1]` the thickness.
    */
   polygon?: [number, number][];
+  /**
+   * Corners cut out of a panel, drawn by pushing the notched outline through
+   * its thickness. `thick` is the direction the thickness runs; the notches
+   * are in the directions `faceAxes(thick)` gives, measured from the box's
+   * own corner. The box's size is still the panel's full size.
+   */
+  profile?: { thick: Axis; notches: CornerNotch[] };
   /** The designed part this box draws, for a cabinet built part by part. */
   partId?: string;
   /** Doors on a designed cabinet: which edge the pull goes on. */
@@ -196,6 +205,7 @@ export function buildCabinetGeometry(
       // A front with a box behind it slides out with that box.
       const drawer = part.kind === 'drawerFront' && part.drawerBox ? drawerNo++ : undefined;
       if (!(isFront && opts.showDoors === false)) {
+        const notches = partNotches(part, cabinet.design.parts);
         out.push({
           key: `${cabinet.id}-part-${part.id}`,
           role: info.role,
@@ -204,6 +214,7 @@ export function buildCabinetGeometry(
           color: info.role === 'kick' && spec.toeKickFinish === 'painted' ? spec.toeKickPaintColor : colorFor(partMaterialId(cabinet, part, project), part.slot),
           label: part.name,
           partId: part.id,
+          ...(notches.length ? { profile: { thick: partAxes(part).thick, notches: notches.map((n) => n.notch) } } : {}),
           ...(part.kind === 'door' ? { pullSide: part.hinge === 'right' ? ('left' as const) : ('right' as const) } : {}),
           ...(drawer !== undefined ? { drawer } : {}),
         });
