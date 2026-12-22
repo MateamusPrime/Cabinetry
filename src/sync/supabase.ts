@@ -2,6 +2,7 @@ import type { SyncConfig } from './config';
 import type { OutgoingJob, RemoteJob } from './engine';
 import type { OutgoingStandards, RemoteStandards } from './standards';
 import { CLIENT_COLUMNS, type OutgoingClient, type RemoteClient } from './clients';
+import { LIBRARY_COLUMNS, type OutgoingLibraryCabinet, type RemoteLibraryCabinet } from './cabinetLibrary';
 
 /**
  * The handful of Supabase calls sync needs, over plain fetch.
@@ -52,6 +53,7 @@ export const SCHEMA = 'cabinetry';
 export const JOBS_TABLE = 'jobs';
 export const STANDARDS_TABLE = 'shop_standards';
 export const CLIENTS_TABLE = 'clients';
+export const LIBRARY_TABLE = 'cabinet_library';
 
 export function createSupabase(cfg: SyncConfig, fetchImpl?: FetchLike) {
   const doFetch: FetchLike = fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
@@ -230,6 +232,23 @@ export function createSupabase(cfg: SyncConfig, fetchImpl?: FetchLike) {
 
     pushClients: (accessToken: string, rows: OutgoingClient[]) =>
       call<unknown>(`/rest/v1/${CLIENTS_TABLE}?on_conflict=user_id,id`, {
+        method: 'POST',
+        token: accessToken,
+        headers: { 'Content-Profile': SCHEMA, Prefer: 'resolution=merge-duplicates,return=minimal' },
+        body: JSON.stringify(rows),
+      }).then(() => undefined),
+
+    pullLibrary: (accessToken: string, since: string | null) => {
+      const filter = since ? `&synced_at=gt.${encodeURIComponent(since)}` : '';
+      return call<RemoteLibraryCabinet[]>(`/rest/v1/${LIBRARY_TABLE}?select=${LIBRARY_COLUMNS}${filter}&order=synced_at.asc`, {
+        method: 'GET',
+        token: accessToken,
+        headers: { 'Accept-Profile': SCHEMA },
+      });
+    },
+
+    pushLibrary: (accessToken: string, rows: OutgoingLibraryCabinet[]) =>
+      call<unknown>(`/rest/v1/${LIBRARY_TABLE}?on_conflict=user_id,id`, {
         method: 'POST',
         token: accessToken,
         headers: { 'Content-Profile': SCHEMA, Prefer: 'resolution=merge-duplicates,return=minimal' },

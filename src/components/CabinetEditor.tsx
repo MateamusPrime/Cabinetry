@@ -28,6 +28,7 @@ import { isEdgeband, isLumber, isSheet } from '../domain/materials';
 import { bridgeBottomForMicrowave } from '../domain/defaults';
 import { CabinetRunTools } from './RunTools';
 import { EditEffectCard } from './EditEffect';
+import { DesignCard, SaveToMyCabinets } from './MyCabinets';
 import { useEffect, useState } from 'react';
 
 /** Shared by finished ends, finished backs and bar walls so they read alike. */
@@ -98,6 +99,9 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
       )}
 
       <CabinetRunTools cabinet={cabinet} project={project} />
+
+      <DesignCard cabinet={cabinet} />
+      <SaveToMyCabinets cabinet={cabinet} />
 
       <div className="section-title">Size &amp; Position</div>
       <div className="row" onFocusCapture={holdSizeBase}>
@@ -203,6 +207,8 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
           ]}
         />
       </Field>
+      {!cabinet.design && (
+        <>
       <div className="row">
         <Field label="Style">
           <Select
@@ -543,6 +549,9 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
         </div>
       ))}
 
+        </>
+      )}
+
       <div className="section-title">Materials</div>
       <Field label="Box / carcass">
         <Select value={cabinet.boxMaterialId} onChange={(v) => set({ boxMaterialId: v })} options={sheetOpts} />
@@ -556,7 +565,7 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
       <Field label="Drawer boxes">
         <Select value={cabinet.drawerBoxMaterialId} onChange={(v) => set({ drawerBoxMaterialId: v })} options={sheetOpts} />
       </Field>
-      {cabinet.drawers.length > 0 && (
+      {(cabinet.drawers.length > 0 || !!cabinet.design?.parts.some((x) => x.drawerBox)) && (
         <Field label="Drawer bottoms">
           <Select
             value={cabinet.drawerBottomMaterialId ?? project.defaultDrawerBottomMaterialId}
@@ -570,6 +579,10 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
       </Field>
 
       <div className="section-title">Exposed Ends &amp; Trim</div>
+      {cabinet.design ? (
+        <div className="field-hint">Add a Finished panel part in the designer for an exposed end or back.</div>
+      ) : (
+        <>
       <Toggle label="Finished left end" checked={cabinet.finishedLeft} onChange={(b) => set({ finishedLeft: b })} />
       <Toggle label="Finished right end" checked={cabinet.finishedRight} onChange={(b) => set({ finishedRight: b })} />
       {(cabinet.finishedLeft || cabinet.finishedRight) && (
@@ -595,6 +608,8 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
           options={[{ value: 'none', label: 'Unfinished (against a wall)' }, ...PANEL_STYLE_OPTIONS]}
         />
       </Field>
+        </>
+      )}
 
       {/* Crown runs across the top of wall and tall cabinets; a base run has a
           countertop over it, so there is nothing there to trim. */}

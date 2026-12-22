@@ -2,7 +2,9 @@ import type { Cabinet, Project } from '../domain/types';
 import { CABINET_PRESETS } from '../domain/defaults';
 import { cabinetNeighbours, type Neighbour } from '../domain/runEdits';
 import { formatFrac } from '../domain/units';
-import { presetIsUpper, useProject, type AddPlacement } from '../store/useProject';
+import { findPreset, presetIsUpper, useProject, type AddPlacement } from '../store/useProject';
+import { libraryKey } from '../domain/cabinetLibrary';
+import { useMyCabinets } from './MyCabinets';
 import { Toggle } from './Inputs';
 
 /**
@@ -16,7 +18,7 @@ export function presetFitsPlacement(
   selected: Cabinet | null,
 ): boolean {
   if (placement === 'end' || !selected) return true;
-  const preset = CABINET_PRESETS.find((p) => p.key === presetKey);
+  const preset = findPreset(presetKey);
   if (!preset) return false;
   // A wall filler is its own type and lands in the base run, so it is no
   // use for a wall run.
@@ -110,6 +112,7 @@ export function CabinetRunTools({ cabinet, project }: { cabinet: Cabinet; projec
   const addAtPlacement = useProject((s) => s.addAtPlacement);
   const keepWidth = useProject((s) => s.replaceKeepsWidth);
   const setKeepWidth = useProject((s) => s.setReplaceKeepsWidth);
+  const mine = useMyCabinets();
 
   const n = cabinetNeighbours(project, cabinet.id);
   const nextGap = n ? Math.floor(n.next.gap * 16 + 1e-6) / 16 : 0;
@@ -225,11 +228,24 @@ export function CabinetRunTools({ cabinet, project }: { cabinet: Cabinet; projec
             <option value="">
               {placement === 'replace' ? 'Replace it with…' : `Choose a cabinet to insert ${placement}…`}
             </option>
-            {CABINET_PRESETS.filter((p) => presetFitsPlacement(p.key, placement, cabinet)).map((p) => (
-              <option key={p.key} value={p.key}>
-                {p.label}
-              </option>
-            ))}
+            {mine.some((m) => presetFitsPlacement(libraryKey(m.id), placement, cabinet)) && (
+              <optgroup label="My cabinets">
+                {mine
+                  .filter((m) => presetFitsPlacement(libraryKey(m.id), placement, cabinet))
+                  .map((m) => (
+                    <option key={m.id} value={libraryKey(m.id)}>
+                      {m.name}
+                    </option>
+                  ))}
+              </optgroup>
+            )}
+            <optgroup label="Library">
+              {CABINET_PRESETS.filter((p) => presetFitsPlacement(p.key, placement, cabinet)).map((p) => (
+                <option key={p.key} value={p.key}>
+                  {p.label}
+                </option>
+              ))}
+            </optgroup>
           </select>
           {placement === 'replace' && (
             <Toggle label={`Keep its ${formatFrac(cabinet.width)}" width`} checked={keepWidth} onChange={setKeepWidth} />

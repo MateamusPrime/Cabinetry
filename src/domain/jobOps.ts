@@ -5,6 +5,7 @@
  * the same code.
  */
 import type { Appliance, ApplianceKind, Cabinet, Project } from './types';
+import { normalizeDesign } from './customDesign';
 import { bridgeBottomForMicrowave, DEFAULT_WALL_TOP, makeProject } from './defaults';
 import { migrateAddress } from './address';
 import { applyWallPlacements, overlapsInPlan, projectOntoWall, roomCentre, wallFrame } from './geometry';
@@ -46,6 +47,14 @@ export function migrateProject(input: Project): Project {
     defaultDrawerBottomMaterialId: input.defaultDrawerBottomMaterialId ?? 'bb-14',
     ...migrateAddress(input),
   };
+
+  // A designed cabinet read from a file or another device gets its parts
+  // checked, so a damaged entry can't break the drawing or the cut list.
+  p.cabinets = (p.cabinets ?? []).map((c) => {
+    if (!c.design) return c;
+    const design = normalizeDesign(c.design);
+    return design ? { ...c, design } : { ...c, design: undefined };
+  });
 
   // Hardware and materials gained entries (corner gear, for instance). Add any
   // the saved file predates without disturbing prices the user has edited.

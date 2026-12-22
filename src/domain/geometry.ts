@@ -32,6 +32,7 @@ import {
   COOKTOP_TO_OVERHEAD_UNIT,
 } from './defaults';
 import { formatFrac } from './units';
+import { PART_KINDS, partMaterialId } from './customDesign';
 
 export type BoxRole =
   | 'box'
@@ -66,6 +67,10 @@ export interface Box3D {
    * `pos` still gives the vertical centre and `size[1]` the thickness.
    */
   polygon?: [number, number][];
+  /** The designed part this box draws, for a cabinet built part by part. */
+  partId?: string;
+  /** Doors on a designed cabinet: which edge the pull goes on. */
+  pullSide?: 'left' | 'right';
 }
 
 /**
@@ -163,6 +168,34 @@ export function buildCabinetGeometry(
       label,
     });
   };
+
+  // --- Designed part by part --------------------------------------------
+  // Drawn exactly as the parts were placed. Each takes the colour of the
+  // material it is cut from, like the cut diagrams do.
+  if (cabinet.design) {
+    const colorFor = (id: string, slot: string) => {
+      if (slot === 'face' && project.view?.doorColor) return project.view.doorColor;
+      if (slot !== 'face' && project.view?.boxColor) return project.view.boxColor;
+      const m = mats.find((x) => x.id === id);
+      return speciesColor(m && 'species' in m ? m.species : 'Maple');
+    };
+    for (const part of cabinet.design.parts) {
+      const info = PART_KINDS[part.kind] ?? PART_KINDS.side;
+      const isFront = info.role === 'door' || info.role === 'drawerFront';
+      if (isFront && opts.showDoors === false) continue;
+      out.push({
+        key: `${cabinet.id}-part-${part.id}`,
+        role: info.role,
+        pos: [part.x + part.w / 2, yBase + part.y + part.h / 2, part.z + part.d / 2],
+        size: [part.w, part.h, part.d],
+        color: info.role === 'kick' && spec.toeKickFinish === 'painted' ? spec.toeKickPaintColor : colorFor(partMaterialId(cabinet, part, project), part.slot),
+        label: part.name,
+        partId: part.id,
+        ...(part.kind === 'door' ? { pullSide: part.hinge === 'right' ? ('left' as const) : ('right' as const) } : {}),
+      });
+    }
+    return out;
+  }
 
   const corner = cabinet.corner ?? 'none';
 

@@ -1,0 +1,139 @@
+import type { Axis, Cabinet, CustomPart, CustomPartKind, MaterialSlot, Project } from './types';
+import { buildCabinetGeometry, type Box3D } from './geometry';
+import { makePart } from './customDesign';
+import { specFor } from './partsGenerator';
+
+/**
+ * Break a recipe cabinet into hand-editable parts, so a design can start from
+ * the closest cabinet in the library rather than from nothing.
+ *
+ * Built from the same drawing the 3D view shows, so what you get is what you
+ * were looking at. Joinery allowances (a shelf cut long to sit in a dado) are
+ * not part of a drawn box, so the parts come out at their visible size.
+ */
+export interface DesignFromCabinet {
+  parts: CustomPart[];
+  /** Pieces that could not be carried over, by name. */
+  skipped: string[];
+}
+
+function kindFor(b: Box3D): CustomPartKind | null {
+  const label = (b.label ?? '').toLowerCase();
+  switch (b.role) {
+    case 'box':
+      if (label.includes('wall oven') || label.includes('bar wall')) return null;
+      if (label.includes('deck') || label.includes('bottom')) return 'bottom';
+      if (label.startsWith('top') || label.includes('header')) return 'top';
+      return 'side';
+    case 'back':
+      return 'back';
+    case 'shelf':
+      return 'shelf';
+    case 'kick':
+      return 'toeKick';
+    case 'stretcher':
+      return 'stretcher';
+    case 'frame':
+      if (label.includes('end panel') || label.includes('bar panel') || label.includes('blind panel')) return 'finishedPanel';
+      if (label.includes('rail')) return 'faceFrameRail';
+      return 'faceFrameStile';
+    case 'door':
+      return 'door';
+    case 'drawerFront':
+      return 'drawerFront';
+    case 'filler':
+      return 'filler';
+    case 'block':
+      return 'block';
+    default:
+      return null;
+  }
+}
+
+function slotFor(kind: CustomPartKind, kickFace: boolean): MaterialSlot {
+  if (kind === 'back') return 'back';
+  if (kind === 'toeKick') return kickFace ? 'face' : 'box';
+  if (['door', 'drawerFront', 'faceFrameStile', 'faceFrameRail', 'filler', 'finishedPanel'].includes(kind)) return 'face';
+  return 'box';
+}
+
+function grainFor(w: number, h: number, d: number): Axis {
+  const thin = Math.min(w, h, d);
+  if (h !== thin) return 'y';
+  return w >= d ? 'x' : 'z';
+}
+
+export function designFromCabinet(
+  cabinet: Cabinet,
+  project: Pick<Project, 'defaults' | 'materials'> & Partial<Pick<Project, 'crown' | 'view' | 'cabinets'>>,
+): DesignFromCabinet {
+  if (cabinet.design) return { parts: cabinet.design.parts.map((p) => ({ ...p })), skipped: [] };
+  const spec = specFor(cabinet, project.defaults);
+  const yBase = cabinet.mountHeight ?? (cabinet.type === 'wall' ? 54 : 0);
+  const boxes = buildCabinetGeometry({ ...cabinet, design: undefined }, project, { showDoors: true });
+  const parts: CustomPart[] = [];
+  const skipped: string[] = [];
+  const toeLegs: Box3D[] = [];
+
+  for (const b of boxes) {
+    if (b.role === 'groove' || b.role === 'crown') continue;
+    const kind = kindFor(b);
+    if (!kind) {
+      skipped.push(b.label ?? b.role);
+      continue;
+    }
+    // Shaped and angled pieces only exist on corners and squaring blocks.
+    if (b.polygon || b.rotY) {
+      skipped.push(b.label ?? b.role);
+      continue;
+    }
+    if ((b.label ?? '').toLowerCase().includes('toe leg')) {
+      toeLegs.push(b);
+      continue;
+    }
+    const [w, h, d] = b.size;
+    parts.push(
+      makePart(kind, {
+        name: b.label || undefined,
+        x: b.pos[0] - w / 2,
+        y: b.pos[1] - yBase - h / 2,
+        z: b.pos[2] - d / 2,
+        w,
+        h,
+        d,
+        slot: slotFor(kind, spec.toeKickFinish === 'face'),
+        grain: grainFor(w, h, d),
+        ...(kind === 'door' ? { hinge: b.pos[0] < cabinet.width / 2 ? ('left' as const) : ('right' as const) } : {}),
+      }),
+    );
+  }
+
+  /*
+   * A notched side is drawn as the side plus a short leg under it. It is one
+   * panel at the saw, so the leg is folded back into the side above it and the
+   * notch noted, rather than cut as a second piece.
+   */
+  for (const leg of toeLegs) {
+    const x0 = leg.pos[0] - leg.size[0] / 2;
+    const side = parts.find((p) => p.kind === 'side' && Math.abs(p.x - x0) < 0.01 && Math.abs(p.w - leg.size[0]) < 0.01);
+    if (!side) continue;
+    const legBottom = leg.pos[1] - yBase - leg.size[1] / 2;
+    side.h += side.y - legBottom;
+    side.y = legBottom;
+    side.notes = 'Cut the toe notch at the front bottom corner';
+  }
+
+  // Keep names unique so the parts list reads clearly.
+  const seen = new Map<string, number>();
+  for (const p of parts) {
+    const n = (seen.get(p.name) ?? 0) + 1;
+    seen.set(p.name, n);
+    if (n > 1) p.name = `${p.name} ${n}`;
+  }
+  const firsts = [...seen.entries()].filter(([, n]) => n > 1).map(([name]) => name);
+  for (const name of firsts) {
+    const first = parts.find((p) => p.name === name);
+    if (first) first.name = `${name} 1`;
+  }
+  return { parts, skipped };
+}

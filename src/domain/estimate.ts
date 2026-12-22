@@ -2,6 +2,12 @@ import type { Cabinet, HardwareItem, Part, Project } from './types';
 import { isLumber, isSheet } from './materials';
 import { buildTakeoff, type MaterialTakeoff } from './nesting';
 import { BOUGHT_IN, generateProjectParts, specFor } from './partsGenerator';
+import { cabinetCounts, designCounts } from './customDesign';
+
+/** A designed cabinet has a face frame only if one was drawn on it. */
+function hasFaceFrame(cab: Cabinet, construction: string): boolean {
+  return cab.design ? designCounts(cab.design).frameParts > 0 : construction === 'faceFrame';
+}
 import { sqFt } from './units';
 
 export interface CostLine {
@@ -238,10 +244,14 @@ export function computeEstimate(project: Project): Estimate {
       addTo(hwQty, hingeId, hingesForDoor(d.length) * d.qty);
     }
 
-    for (const dr of cab.drawers) {
-      // False fronts are fixed panels — they get a pull but no slides.
-      if (dr.falseFront) continue;
-      addTo(hwQty, dr.slideId ?? 'hw-slide-undermount', 1);
+    if (cab.design) {
+      addTo(hwQty, 'hw-slide-undermount', cabinetCounts(cab).drawers);
+    } else {
+      for (const dr of cab.drawers) {
+        // False fronts are fixed panels — they get a pull but no slides.
+        if (dr.falseFront) continue;
+        addTo(hwQty, dr.slideId ?? 'hw-slide-undermount', 1);
+      }
     }
 
     if (cab.pullId) {
@@ -253,12 +263,13 @@ export function computeEstimate(project: Project): Estimate {
       addTo(hwQty, cab.pullId, doorPulls + drawerPulls);
     }
 
-    if (cab.adjustableShelves && cab.shelfCount > 0) addTo(hwQty, 'hw-shelfpin', cab.shelfCount * 4);
+    const pinned = cabinetCounts(cab).pinnedShelves;
+    if (pinned > 0) addTo(hwQty, 'hw-shelfpin', pinned * 4);
     addTo(hwQty, 'hw-screws', 1);
 
     // Corners only work with the gear that makes the dead space reachable.
-    if (cab.corner === 'diagonal' && cab.type !== 'wall') addTo(hwQty, 'hw-lazy-susan', 1);
-    if (cab.corner === 'blind' && cab.type !== 'wall') addTo(hwQty, 'hw-blind-pullout', 1);
+    if (!cab.design && cab.corner === 'diagonal' && cab.type !== 'wall') addTo(hwQty, 'hw-lazy-susan', 1);
+    if (!cab.design && cab.corner === 'blind' && cab.type !== 'wall') addTo(hwQty, 'hw-blind-pullout', 1);
   }
 
   const hardwareCounts: HardwareCount[] = [];
@@ -314,17 +325,16 @@ export function computeEstimate(project: Project): Estimate {
         : cab.type === 'tall'
           ? labor.hoursPerTallCabinet
           : labor.hoursPerBaseCabinet;
-    buildHours += cab.doorCount * labor.hoursPerDoor;
+    const counts = cabinetCounts(cab);
+    buildHours += counts.doors * labor.hoursPerDoor;
     // A false front is a panel to hang, not a box to build — price it as a door.
-    const realDrawers = cab.drawers.filter((d) => !d.falseFront).length;
-    const falseFronts = cab.drawers.length - realDrawers;
-    buildHours += realDrawers * labor.hoursPerDrawer + falseFronts * labor.hoursPerDoor;
-    buildHours += ((cab.finishedLeft ? 1 : 0) + (cab.finishedRight ? 1 : 0)) * labor.hoursPerFinishedEnd;
-    if (spec.construction === 'faceFrame') {
+    buildHours += counts.drawers * labor.hoursPerDrawer + counts.falseFronts * labor.hoursPerDoor;
+    buildHours += counts.finishedEnds * labor.hoursPerFinishedEnd;
+    if (hasFaceFrame(cab, spec.construction)) {
       buildHours += labor.hoursPerFaceFrame;
       faceFrameCount++;
     }
-    if (cab.corner && cab.corner !== 'none') buildHours += labor.hoursPerCornerCabinet;
+    if (!cab.design && cab.corner && cab.corner !== 'none') buildHours += labor.hoursPerCornerCabinet;
   }
 
   const crownFeet = parts
@@ -433,10 +443,10 @@ export function computeEstimate(project: Project): Estimate {
         : cab.type === 'tall'
           ? labor.hoursPerTallCabinet
           : labor.hoursPerBaseCabinet;
-    const real = cab.drawers.filter((x) => !x.falseFront).length;
-    h += cab.doorCount * labor.hoursPerDoor + real * labor.hoursPerDrawer + (cab.drawers.length - real) * labor.hoursPerDoor;
-    if (spec.construction === 'faceFrame') h += labor.hoursPerFaceFrame;
-    if (cab.corner && cab.corner !== 'none') h += labor.hoursPerCornerCabinet;
+    const counts = cabinetCounts(cab);
+    h += counts.doors * labor.hoursPerDoor + counts.drawers * labor.hoursPerDrawer + counts.falseFronts * labor.hoursPerDoor;
+    if (hasFaceFrame(cab, spec.construction)) h += labor.hoursPerFaceFrame;
+    if (!cab.design && cab.corner && cab.corner !== 'none') h += labor.hoursPerCornerCabinet;
     return { cab, h };
   });
   const totalCabHours = cabHours.reduce((a, c) => a + c.h, 0) || 1;
