@@ -19,6 +19,7 @@ import {
   cornerFrameSetback,
   crownContext,
   cornerBlockShape,
+  drawerBoxSizes,
   frameOverhangs,
   grooveSetout,
   specFor,
@@ -32,7 +33,7 @@ import {
   COOKTOP_TO_OVERHEAD_UNIT,
 } from './defaults';
 import { formatFrac } from './units';
-import { PART_KINDS, partMaterialId } from './customDesign';
+import { PART_KINDS, drawerBoxSize, partMaterialId } from './customDesign';
 
 export type BoxRole =
   | 'box'
@@ -48,7 +49,9 @@ export type BoxRole =
   /** The housed end of a part sitting in a dado or rabbet, drawn darker. */
   | 'groove'
   /** A corner squaring block. */
-  | 'block';
+  | 'block'
+  /** A side, end or bottom of a drawer box, behind its front. */
+  | 'drawerBox';
 
 export interface Box3D {
   key: string;
@@ -71,6 +74,11 @@ export interface Box3D {
   partId?: string;
   /** Doors on a designed cabinet: which edge the pull goes on. */
   pullSide?: 'left' | 'right';
+  /**
+   * The drawer this box moves with, front and box alike, so the 3D view can
+   * slide a drawer open as one piece. A false front has none: it stays put.
+   */
+  drawer?: number;
 }
 
 /**
@@ -85,7 +93,7 @@ export interface Box3D {
 export function buildCabinetGeometry(
   cabinet: Cabinet,
   project: Pick<Project, 'defaults' | 'materials'> &
-    Partial<Pick<Project, 'crown' | 'view' | 'cabinets'>>,
+    Partial<Pick<Project, 'crown' | 'view' | 'cabinets' | 'defaultDrawerBottomMaterialId'>>,
   opts: { showDoors?: boolean } = {},
 ): Box3D[] {
   const spec: ConstructionSpec = specFor(cabinet, project.defaults);
@@ -158,15 +166,17 @@ export function buildCabinetGeometry(
     const w = x1 - x0;
     const h = y1 - y0;
     const d = z1 - z0;
-    if (w <= 0.005 || h <= 0.005 || d <= 0.005) return;
-    out.push({
+    if (w <= 0.005 || h <= 0.005 || d <= 0.005) return undefined;
+    const box: Box3D = {
       key: `${cabinet.id}-${role}-${seq++}`,
       role,
       pos: [x0 + w / 2, yBase + y0 + h / 2, z0 + d / 2],
       size: [w, h, d],
       color,
       label,
-    });
+    };
+    out.push(box);
+    return box;
   };
 
   // --- Designed part by part --------------------------------------------
@@ -179,20 +189,68 @@ export function buildCabinetGeometry(
       const m = mats.find((x) => x.id === id);
       return speciesColor(m && 'species' in m ? m.species : 'Maple');
     };
+    let drawerNo = 0;
     for (const part of cabinet.design.parts) {
       const info = PART_KINDS[part.kind] ?? PART_KINDS.side;
       const isFront = info.role === 'door' || info.role === 'drawerFront';
-      if (isFront && opts.showDoors === false) continue;
-      out.push({
-        key: `${cabinet.id}-part-${part.id}`,
-        role: info.role,
-        pos: [part.x + part.w / 2, yBase + part.y + part.h / 2, part.z + part.d / 2],
-        size: [part.w, part.h, part.d],
-        color: info.role === 'kick' && spec.toeKickFinish === 'painted' ? spec.toeKickPaintColor : colorFor(partMaterialId(cabinet, part, project), part.slot),
-        label: part.name,
-        partId: part.id,
-        ...(part.kind === 'door' ? { pullSide: part.hinge === 'right' ? ('left' as const) : ('right' as const) } : {}),
-      });
+      // A front with a box behind it slides out with that box.
+      const drawer = part.kind === 'drawerFront' && part.drawerBox ? drawerNo++ : undefined;
+      if (!(isFront && opts.showDoors === false)) {
+        out.push({
+          key: `${cabinet.id}-part-${part.id}`,
+          role: info.role,
+          pos: [part.x + part.w / 2, yBase + part.y + part.h / 2, part.z + part.d / 2],
+          size: [part.w, part.h, part.d],
+          color: info.role === 'kick' && spec.toeKickFinish === 'painted' ? spec.toeKickPaintColor : colorFor(partMaterialId(cabinet, part, project), part.slot),
+          label: part.name,
+          partId: part.id,
+          ...(part.kind === 'door' ? { pullSide: part.hinge === 'right' ? ('left' as const) : ('right' as const) } : {}),
+          ...(drawer !== undefined ? { drawer } : {}),
+        });
+      }
+
+      /*
+       * The box behind a designed drawer front, at the size the cut list
+       * cuts it, standing right behind the front and centred on it. It is not
+       * a part of its own in the design; the front carries it.
+       */
+      if (drawer !== undefined) {
+        const box = drawerBoxSize(part, cabinet, spec);
+        const dbt = materialThickness(mats, cabinet.drawerBoxMaterialId);
+        const bottomId =
+          cabinet.drawerBottomMaterialId ?? project.defaultDrawerBottomMaterialId ?? cabinet.drawerBoxMaterialId;
+        const bottomT = materialThickness(mats, bottomId);
+        const groove = spec.drawerBottomGroove ?? 0.25;
+        const dbColor = colorFor(cabinet.drawerBoxMaterialId, 'drawerBox');
+        if (box.width > 2 * dbt && box.depth > 2 * dbt) {
+          const cx = part.x + part.w / 2;
+          const x0 = cx - box.width / 2;
+          const x1 = cx + box.width / 2;
+          const y0 = part.y + part.h / 2 - box.height / 2;
+          const y1 = y0 + box.height;
+          const z1 = part.z;
+          const z0 = z1 - box.depth;
+          const label = part.name || 'Drawer';
+          const add = (k: string, bx0: number, bx1: number, by0: number, by1: number, bz0: number, bz1: number, color: string, name: string) => {
+            out.push({
+              key: `${cabinet.id}-part-${part.id}-${k}`,
+              role: 'drawerBox',
+              pos: [(bx0 + bx1) / 2, yBase + (by0 + by1) / 2, (bz0 + bz1) / 2],
+              size: [bx1 - bx0, by1 - by0, bz1 - bz0],
+              color,
+              label: name,
+              partId: part.id,
+              drawer,
+            });
+          };
+          add('side-l', x0, x0 + dbt, y0, y1, z0, z1, dbColor, `${label} box side`);
+          add('side-r', x1 - dbt, x1, y0, y1, z0, z1, dbColor, `${label} box side`);
+          add('front', x0 + dbt, x1 - dbt, y0, y1, z1 - dbt, z1, dbColor, `${label} box front`);
+          add('back', x0 + dbt, x1 - dbt, y0, y1, z0, z0 + dbt, dbColor, `${label} box back`);
+          const by0 = y0 + spec.drawerBottomGrooveUp;
+          add('bottom', x0 + dbt - groove, x1 - dbt + groove, by0, by0 + bottomT, z0 + dbt - groove, z1 - dbt + groove, darken(dbColor, 0.12), `${label} bottom`);
+        }
+      }
     }
     return out;
   }
@@ -704,6 +762,7 @@ export function buildCabinetGeometry(
     frontWidth: number;
     frontHeight: number;
     frontCount: number;
+    drawerIndex?: number;
   }
   const placed: PlacedOpening[] = [];
 
@@ -760,6 +819,7 @@ export function buildCabinetGeometry(
         frontWidth: op.frontWidth,
         frontHeight: op.frontHeight,
         frontCount: op.frontCount,
+        drawerIndex: op.drawerIndex,
       });
       cursor = bottom;
       const isLast = i === layout.openings.length - 1;
@@ -818,6 +878,7 @@ export function buildCabinetGeometry(
         frontWidth: op.frontWidth,
         frontHeight: op.frontHeight,
         frontCount: op.frontCount,
+        drawerIndex: op.drawerIndex,
       });
       cursor = bottom - spec.revealBetween;
     }
@@ -899,8 +960,72 @@ export function buildCabinetGeometry(
         push('door', rightX1 - p.frontWidth, rightX1, yBot, yTop, frontZ0, frontZ1, faceColor, 'Door');
       } else if (p.frontCount === 1 || p.kind === 'drawer') {
         const cx = (p.x0 + p.x1) / 2;
-        push(role, cx - p.frontWidth / 2, cx + p.frontWidth / 2, yBot, yTop, frontZ0, frontZ1, faceColor, p.kind === 'door' ? 'Door' : 'Drawer front');
+        const isFalse = p.kind === 'drawer' && !!cabinet.drawers[p.drawerIndex ?? -1]?.falseFront;
+        const front = push(role, cx - p.frontWidth / 2, cx + p.frontWidth / 2, yBot, yTop, frontZ0, frontZ1, faceColor, p.kind === 'door' ? 'Door' : isFalse ? 'False front' : 'Drawer front');
+        if (front && p.kind === 'drawer' && !isFalse && p.drawerIndex !== undefined) front.drawer = p.drawerIndex;
       }
+    }
+  }
+
+  // --- Drawer boxes -------------------------------------------------------
+  /*
+   * Each box is built to the sizes the cut list cuts it at: two full-length
+   * sides, a front and back between them, and a bottom let into a groove all
+   * round. It stands behind its opening, centred on it across and up, with
+   * its front against the back of the face frame (or level with the box edge
+   * on a frameless cabinet), and never below the deck or above the top.
+   */
+  {
+    const dbt = materialThickness(mats, cabinet.drawerBoxMaterialId);
+    const bottomId =
+      cabinet.drawerBottomMaterialId ??
+      project.defaultDrawerBottomMaterialId ??
+      'bb-14';
+    const bottomT = materialThickness(mats, bottomId);
+    const groove = spec.drawerBottomGroove ?? 0.25;
+    const dbMat = mats.find((m) => m.id === cabinet.drawerBoxMaterialId);
+    const dbColor = speciesColor(dbMat && 'species' in dbMat ? dbMat.species : 'Baltic Birch');
+    const sizes = new Map(
+      drawerBoxSizes(cabinet, spec, layout, boxX1 - boxX0 - 2 * t).map((b) => [b.index, b]),
+    );
+    const frontBack = inset ? boxDepth - faceThickness : boxDepth;
+    const floor = isWall ? t : kick + t;
+    const ceiling = H - t;
+    for (const p of placed) {
+      if (p.kind !== 'drawer' || p.drawerIndex === undefined) continue;
+      const size = sizes.get(p.drawerIndex);
+      if (!size || size.outerWidth <= 2 * dbt || size.depth <= 2 * dbt) continue;
+      const cx = frameless ? (boxX0 + boxX1) / 2 : (p.x0 + p.x1) / 2;
+      const x0 = cx - size.outerWidth / 2;
+      const x1 = cx + size.outerWidth / 2;
+      let y0 = (p.top + p.bottom) / 2 - size.height / 2;
+      if (y0 + size.height > ceiling) y0 = ceiling - size.height;
+      if (y0 < floor) y0 = floor;
+      const y1 = y0 + size.height;
+      const z1 = frontBack;
+      const z0 = z1 - size.depth;
+      const n = p.drawerIndex + 1;
+      const drawer = p.drawerIndex;
+      const part = (...args: Parameters<typeof push>) => {
+        const b = push(...args);
+        if (b) b.drawer = drawer;
+      };
+      part('drawerBox', x0, x0 + dbt, y0, y1, z0, z1, dbColor, `Drawer ${n} box side`);
+      part('drawerBox', x1 - dbt, x1, y0, y1, z0, z1, dbColor, `Drawer ${n} box side`);
+      part('drawerBox', x0 + dbt, x1 - dbt, y0, y1, z1 - dbt, z1, dbColor, `Drawer ${n} box front`);
+      part('drawerBox', x0 + dbt, x1 - dbt, y0, y1, z0, z0 + dbt, dbColor, `Drawer ${n} box back`);
+      const by0 = y0 + spec.drawerBottomGrooveUp;
+      part(
+        'drawerBox',
+        x0 + dbt - groove,
+        x1 - dbt + groove,
+        by0,
+        by0 + bottomT,
+        z0 + dbt - groove,
+        z1 - dbt + groove,
+        darken(dbColor, 0.12),
+        `Drawer ${n} bottom`,
+      );
     }
   }
 
@@ -921,6 +1046,41 @@ export function buildCabinetGeometry(
   // than a separate box sitting on every cabinet.
 
   return out;
+}
+
+/** One drawer of a cabinet: everything that slides out together. */
+export interface DrawerGroup {
+  drawer: number;
+  boxes: Box3D[];
+  /** How far it slides open, inches: most of the box's depth, as on full-extension slides. */
+  travel: number;
+}
+
+/** Fraction of a drawer box's depth it opens by in the 3D view. */
+export const DRAWER_OPEN_FRACTION = 0.75;
+
+/**
+ * Split a cabinet's drawing into what stays put and what slides out with
+ * each drawer, so the 3D view can open drawers and show the boxes behind
+ * them. A drawer with no box drawn (none should, but a design can) opens 10".
+ */
+export function drawerGroups(boxes: Box3D[]): { fixed: Box3D[]; drawers: DrawerGroup[] } {
+  const fixed: Box3D[] = [];
+  const by = new Map<number, Box3D[]>();
+  for (const b of boxes) {
+    if (b.drawer === undefined) fixed.push(b);
+    else by.set(b.drawer, [...(by.get(b.drawer) ?? []), b]);
+  }
+  const drawers = [...by.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([drawer, group]) => {
+      const box = group.filter((b) => b.role === 'drawerBox');
+      const depth = box.length
+        ? Math.max(...box.map((b) => b.pos[2] + b.size[2] / 2)) - Math.min(...box.map((b) => b.pos[2] - b.size[2] / 2))
+        : 0;
+      return { drawer, boxes: group, travel: depth > 0 ? depth * DRAWER_OPEN_FRACTION : 10 };
+    });
+  return { fixed, drawers };
 }
 
 export interface CrownRunPath {

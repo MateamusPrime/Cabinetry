@@ -425,6 +425,10 @@ function DesignViewport() {
   const select = useProject((s) => s.select);
   const showDoors = useProject((s) => s.showDoors);
   const toggleDoors = useProject((s) => s.toggleDoors);
+  const drawersOpen = useProject((s) => s.drawersOpen);
+  const toggleDrawers = useProject((s) => s.toggleDrawers);
+  const updateView = useProject((s) => s.updateView);
+  const showCounters = project.view?.showCountertops ?? true;
   const applyViewPreset = useProject((s) => s.applyViewPreset);
   const showDimensions = useProject((s) => s.showDimensions);
   const toggleDimensions = useProject((s) => s.toggleDimensions);
@@ -468,6 +472,22 @@ function DesignViewport() {
           <>
             <button className="sm toggle" aria-pressed={showDoors} onClick={toggleDoors}>
               {showDoors ? 'Hide doors' : 'Show doors'}
+            </button>
+            <button
+              className="sm toggle"
+              aria-pressed={drawersOpen}
+              onClick={toggleDrawers}
+              title="Slide every drawer open to see the boxes behind the fronts"
+            >
+              {drawersOpen ? 'Close drawers' : 'Open drawers'}
+            </button>
+            <button
+              className="sm toggle"
+              aria-pressed={!showCounters}
+              onClick={() => updateView({ showCountertops: !showCounters })}
+              title="Take the countertops off to see the tops of the boxes, stretchers and squaring blocks"
+            >
+              {showCounters ? 'Hide counters' : 'Show counters'}
             </button>
             <select
               className="sm"

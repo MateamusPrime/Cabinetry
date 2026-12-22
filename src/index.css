@@ -574,6 +574,8 @@ tr.subtotal td { font-weight: 600; background: var(--bg-3); }
   left: 12px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: calc(100% - 24px);
   gap: 8px;
   z-index: 5;
   padding: 5px;

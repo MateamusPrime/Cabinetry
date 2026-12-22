@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useFrame } from '@react-three/fiber';
 import { Grid, OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
 import type {
@@ -18,6 +18,7 @@ import {
   buildSinkGeometry,
   crownRuns,
   doorPullSide,
+  drawerGroups,
   footprint,
   isVisibleWithWalls,
   roomCentre,
@@ -162,23 +163,158 @@ function PolyPanel({ box, children }: { box: Box3D; children: React.ReactNode })
   );
 }
 
+/**
+ * One drawer, front and box together, easing out by its travel when the
+ * drawers are open and back in when they close.
+ */
+function SlidingDrawer({ open, travel, children }: { open: boolean; travel: number; children: React.ReactNode }) {
+  const ref = useRef<THREE.Group>(null);
+  useFrame((_, dt) => {
+    const g = ref.current;
+    if (!g) return;
+    const target = open ? travel * S : 0;
+    const gap = target - g.position.z;
+    if (Math.abs(gap) < 1e-4) {
+      g.position.z = target;
+      return;
+    }
+    g.position.z += gap * (1 - Math.exp(-Math.min(dt, 0.1) * 9));
+  });
+  return <group ref={ref}>{children}</group>;
+}
+
 function CabinetMesh({
   cabinet,
   project,
   selected,
   showDoors,
+  drawersOpen,
   onSelect,
 }: {
   cabinet: Cabinet;
   project: Project;
   selected: boolean;
   showDoors: boolean;
+  drawersOpen: boolean;
   onSelect: (id: string) => void;
 }) {
   const boxes = useMemo(
     () => buildCabinetGeometry(cabinet, project, { showDoors }),
     [cabinet, project, showDoors],
   );
+  const { fixed, drawers } = useMemo(() => drawerGroups(boxes), [boxes]);
+
+  const renderBox = (b: Box3D) => {
+    const isFront = b.role === 'door' || b.role === 'drawerFront';
+    const color = selected
+      ? new THREE.Color(b.color).lerp(new THREE.Color('#f0b970'), 0.35)
+      : new THREE.Color(b.color);
+    const material = (
+      <meshStandardMaterial
+        color={color}
+        roughness={isFront ? 0.45 : 0.72}
+        metalness={0.02}
+        emissive={selected ? '#3a2a10' : '#000000'}
+      />
+    );
+
+    // Shaped panels (corner decks and shelves, squaring blocks) extrude a
+    // polygon instead of drawing a box, so the angled face closes properly.
+    if (b.polygon) {
+      return (
+        <PolyPanel key={b.key} box={b}>
+          {material}
+        </PolyPanel>
+      );
+    }
+
+    return (
+      <mesh
+        key={b.key}
+        position={[b.pos[0] * S, b.pos[1] * S, b.pos[2] * S]}
+        rotation={b.rotY ? [0, b.rotY, 0] : undefined}
+        castShadow
+        receiveShadow
+      >
+        <boxGeometry args={[b.size[0] * S, b.size[1] * S, b.size[2] * S]} />
+        {material}
+      </mesh>
+    );
+  };
+
+  /*
+    Pulls, mounted where they actually go rather than centred on the panel:
+    near the opening edge of a door, and near the reachable end of it —
+    top of a base door, bottom of a wall door, comfortable height on a
+    tall door. Wide drawers get the same pair of pulls the estimate counts.
+  */
+  const pullsFor = (b: Box3D) => {
+    if (!showDoors) return [];
+    if (b.role !== 'door' && b.role !== 'drawerFront') return [];
+    // A designed front turned on its side has no face toward the room to take a pull.
+    if (b.size[2] > Math.min(b.size[0], b.size[1])) return [];
+    const isDrawer = b.role === 'drawerFront';
+    // Work in the panel's own frame so a rotated corner door places
+    // its pull on the 45 degree face rather than on a world axis.
+    const halfW = b.size[0] / 2;
+    const halfH = b.size[1] / 2;
+    const localZ = (b.size[2] / 2 + 0.55) * S;
+    const pullStyle = project.view?.pullStyle ?? 'bar';
+    const pullColor = project.view?.pullColor ?? DEFAULT_PULL_COLOR;
+    const pullMetal = project.view?.pullMetalness ?? DEFAULT_PULL_METALNESS;
+    const bar = (key: string, x: number, y: number, len: number, vertical: boolean) => (
+      <group
+        key={key}
+        position={[b.pos[0] * S, b.pos[1] * S, b.pos[2] * S]}
+        rotation={b.rotY ? [0, b.rotY, 0] : undefined}
+      >
+        <Pull
+          style={pullStyle}
+          color={pullColor}
+          metalness={pullMetal}
+          x={(x - b.pos[0]) * S}
+          y={(y - b.pos[1]) * S}
+          z={localZ}
+          len={len}
+          vertical={vertical}
+          isDrawer={isDrawer}
+        />
+      </group>
+    );
+
+    const left = b.pos[0] - halfW;
+    const right = b.pos[0] + halfW;
+    const top = b.pos[1] + halfH;
+    const bottom = b.pos[1] - halfH;
+
+    if (isDrawer) {
+      const len = Math.min(6, b.size[0] * 0.45);
+      // Matches the estimator, which bills two pulls over 24" wide.
+      if (b.size[0] > 24) {
+        const q = b.size[0] / 4;
+        return [
+          bar(`${b.key}-pull-l`, b.pos[0] - q, b.pos[1], len, false),
+          bar(`${b.key}-pull-r`, b.pos[0] + q, b.pos[1], len, false),
+        ];
+      }
+      return [bar(`${b.key}-pull`, b.pos[0], b.pos[1], len, false)];
+    }
+
+    // Door: the pull goes on the edge that opens, opposite the hinges.
+    // The rule lives in the domain layer so it can be tested.
+    const inset = 2.25;
+    const x = (b.pullSide ?? doorPullSide(cabinet, b.pos[0])) === 'right' ? right - inset : left + inset;
+
+    const len = Math.min(6, b.size[1] * 0.35);
+    const y =
+      cabinet.type === 'wall'
+        ? bottom + Math.max(3, len / 2 + 1)
+        : cabinet.type === 'tall'
+          ? Math.min(top - 3, 45)
+          : top - Math.max(3, len / 2 + 1);
+
+    return [bar(`${b.key}-pull`, x, y, len, true)];
+  };
 
   return (
     <group
@@ -189,119 +325,16 @@ function CabinetMesh({
         onSelect(cabinet.id);
       }}
     >
-      {boxes.map((b) => {
-        const isFront = b.role === 'door' || b.role === 'drawerFront';
-        const color = selected
-          ? new THREE.Color(b.color).lerp(new THREE.Color('#f0b970'), 0.35)
-          : new THREE.Color(b.color);
-        const material = (
-          <meshStandardMaterial
-            color={color}
-            roughness={isFront ? 0.45 : 0.72}
-            metalness={0.02}
-            emissive={selected ? '#3a2a10' : '#000000'}
-          />
-        );
+      {fixed.map(renderBox)}
+      {fixed.flatMap(pullsFor)}
 
-        // Shaped panels (corner decks and shelves) extrude a polygon instead
-        // of drawing a box, so the 45 degree face closes properly.
-        if (b.polygon) {
-          return (
-            <PolyPanel key={b.key} box={b}>
-              {material}
-            </PolyPanel>
-          );
-        }
-
-
-        return (
-          <mesh
-            key={b.key}
-            position={[b.pos[0] * S, b.pos[1] * S, b.pos[2] * S]}
-            rotation={b.rotY ? [0, b.rotY, 0] : undefined}
-            castShadow
-            receiveShadow
-          >
-            <boxGeometry args={[b.size[0] * S, b.size[1] * S, b.size[2] * S]} />
-            {material}
-          </mesh>
-        );
-      })}
-
-      {/*
-        Pulls, mounted where they actually go rather than centred on the panel:
-        near the opening edge of a door, and near the reachable end of it —
-        top of a base door, bottom of a wall door, comfortable height on a
-        tall door. Wide drawers get the same pair of pulls the estimate counts.
-      */}
-      {showDoors &&
-        boxes
-          .filter((b) => b.role === 'door' || b.role === 'drawerFront')
-          // A designed front turned on its side has no face toward the room to take a pull.
-          .filter((b) => b.size[2] <= Math.min(b.size[0], b.size[1]))
-          .flatMap((b) => {
-            const isDrawer = b.role === 'drawerFront';
-            // Work in the panel's own frame so a rotated corner door places
-            // its pull on the 45 degree face rather than on a world axis.
-            const halfW = b.size[0] / 2;
-            const halfH = b.size[1] / 2;
-            const localZ = (b.size[2] / 2 + 0.55) * S;
-            const pullStyle = project.view?.pullStyle ?? 'bar';
-            const pullColor = project.view?.pullColor ?? DEFAULT_PULL_COLOR;
-            const pullMetal = project.view?.pullMetalness ?? DEFAULT_PULL_METALNESS;
-            const bar = (key: string, x: number, y: number, len: number, vertical: boolean) => (
-              <group
-                key={key}
-                position={[b.pos[0] * S, b.pos[1] * S, b.pos[2] * S]}
-                rotation={b.rotY ? [0, b.rotY, 0] : undefined}
-              >
-                <Pull
-                  style={pullStyle}
-                  color={pullColor}
-                  metalness={pullMetal}
-                  x={(x - b.pos[0]) * S}
-                  y={(y - b.pos[1]) * S}
-                  z={localZ}
-                  len={len}
-                  vertical={vertical}
-                  isDrawer={isDrawer}
-                />
-              </group>
-            );
-
-            const left = b.pos[0] - halfW;
-            const right = b.pos[0] + halfW;
-            const top = b.pos[1] + halfH;
-            const bottom = b.pos[1] - halfH;
-
-            if (isDrawer) {
-              const len = Math.min(6, b.size[0] * 0.45);
-              // Matches the estimator, which bills two pulls over 24" wide.
-              if (b.size[0] > 24) {
-                const q = b.size[0] / 4;
-                return [
-                  bar(`${b.key}-pull-l`, b.pos[0] - q, b.pos[1], len, false),
-                  bar(`${b.key}-pull-r`, b.pos[0] + q, b.pos[1], len, false),
-                ];
-              }
-              return [bar(`${b.key}-pull`, b.pos[0], b.pos[1], len, false)];
-            }
-
-            // Door: the pull goes on the edge that opens, opposite the hinges.
-            // The rule lives in the domain layer so it can be tested.
-            const inset = 2.25;
-            const x = (b.pullSide ?? doorPullSide(cabinet, b.pos[0])) === 'right' ? right - inset : left + inset;
-
-            const len = Math.min(6, b.size[1] * 0.35);
-            const y =
-              cabinet.type === 'wall'
-                ? bottom + Math.max(3, len / 2 + 1)
-                : cabinet.type === 'tall'
-                  ? Math.min(top - 3, 45)
-                  : top - Math.max(3, len / 2 + 1);
-
-            return [bar(`${b.key}-pull`, x, y, len, true)];
-          })}
+      {/* Each drawer slides out as one piece: front, pulls and box. */}
+      {drawers.map((d) => (
+        <SlidingDrawer key={`drawer-${d.drawer}`} open={drawersOpen} travel={d.travel}>
+          {d.boxes.map(renderBox)}
+          {d.boxes.flatMap(pullsFor)}
+        </SlidingDrawer>
+      ))}
     </group>
   );
 }
@@ -968,6 +1001,7 @@ export function Scene3D() {
   const selectedBarTopId = useProject((s) => s.selectedBarTopId);
   const selectBarTop = useProject((s) => s.selectBarTop);
   const showDoors = useProject((s) => s.showDoors);
+  const drawersOpen = useProject((s) => s.drawersOpen);
   const showDimensions = useProject((s) => s.showDimensions);
 
   // Frame the camera on whatever has been drawn so far.
@@ -1118,6 +1152,7 @@ export function Scene3D() {
           project={project}
           selected={c.id === selectedId}
           showDoors={showDoors}
+          drawersOpen={drawersOpen}
           onSelect={select}
         />
       ))}

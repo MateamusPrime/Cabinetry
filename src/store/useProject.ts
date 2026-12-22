@@ -152,6 +152,8 @@ interface ProjectState {
   view: ViewMode;
   showDimensions: boolean;
   showDoors: boolean;
+  /** 3D view only: drawers slid open so the boxes behind the fronts show. */
+  drawersOpen: boolean;
 
   setView: (v: ViewMode) => void;
   select: (id: string | null) => void;
@@ -159,6 +161,7 @@ interface ProjectState {
   setActiveWall: (id: string) => void;
   toggleDimensions: () => void;
   toggleDoors: () => void;
+  toggleDrawers: () => void;
 
   /** True when there is a change Undo can take back. */
   canUndo: boolean;
@@ -435,6 +438,7 @@ export const useProject = create<ProjectState>((set, get) => {
     view: 'design',
     showDimensions: true,
     showDoors: true,
+    drawersOpen: false,
     canUndo: false,
     canRedo: false,
 
@@ -469,6 +473,7 @@ export const useProject = create<ProjectState>((set, get) => {
     setActiveWall: (id) => set({ activeWallId: id }),
     toggleDimensions: () => set((s) => ({ showDimensions: !s.showDimensions })),
     toggleDoors: () => set((s) => ({ showDoors: !s.showDoors })),
+    toggleDrawers: () => set((s) => ({ drawersOpen: !s.drawersOpen })),
 
     update: commit,
     setProject: (p) => replaceJob(p),

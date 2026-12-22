@@ -770,6 +770,70 @@ export function grooveSetout(
   return out;
 }
 
+/** One recipe drawer box, at the sizes the cut list cuts it. */
+export interface DrawerBoxSize {
+  /** Index into `cabinet.drawers`. */
+  index: number;
+  /** Outside width, side to side. */
+  outerWidth: number;
+  height: number;
+  /** Outside depth, front to back: the length of a side. */
+  depth: number;
+}
+
+/**
+ * The drawer boxes a recipe cabinet gets, one per real drawer (a false front
+ * has none). Shared by the cut list and the 3D drawing so the box you see is
+ * the box you cut.
+ *
+ * `interiorWidth` is the clear width between the box sides.
+ */
+export function drawerBoxSizes(
+  cabinet: Cabinet,
+  spec: ConstructionSpec,
+  layout: FaceLayout,
+  interiorWidth: number,
+): DrawerBoxSize[] {
+  const frameless = spec.construction === 'frameless';
+  const outerWidth =
+    (frameless ? interiorWidth : layout.interiorOpeningWidth) - 2 * spec.drawerSlideClearance;
+  const depth = cabinet.depth - spec.drawerBoxDepthReduction;
+
+  /*
+   * Box heights follow the front the layout actually produced, not the height
+   * stored on the drawer. A face frame re-fits those fronts to its rails, and
+   * reading the stored height here would build a box taller than the opening
+   * it has to pass through.
+   */
+  const fittedFront = new Map<number, number>();
+  const fittedOpening = new Map<number, number>();
+  for (const op of layout.openings) {
+    if (op.kind === 'drawer' && op.drawerIndex !== undefined) {
+      fittedFront.set(op.drawerIndex, op.frontHeight);
+      fittedOpening.set(op.drawerIndex, op.openingHeight);
+    }
+  }
+
+  const out: DrawerBoxSize[] = [];
+  cabinet.drawers.forEach((d, i) => {
+    // A false front is a fixed panel — no box, no bottom, no slides.
+    if (d.falseFront) return;
+    /*
+     * The box has to pass through the hole in front of it. On a frameless box
+     * that hole is the front itself, so the front is the right reference. On a
+     * face frame the front laps the rails and is larger than the opening it
+     * covers — size off the front there and the drawer will not go in.
+     */
+    const constrained =
+      spec.construction === 'faceFrame'
+        ? (fittedOpening.get(i) ?? d.frontHeight)
+        : (fittedFront.get(i) ?? d.frontHeight);
+    const height = d.boxHeightOverride ?? Math.max(2.5, constrained - spec.drawerBoxHeightReduction);
+    out.push({ index: i, outerWidth, height, depth });
+  });
+  return out;
+}
+
 export function generateCabinetParts(
   cabinet: Cabinet,
   project: Pick<Project, 'defaults' | 'materials'> &
@@ -1523,42 +1587,15 @@ export function generateCabinetParts(
     cabinet.drawerBottomMaterialId ?? project.defaultDrawerBottomMaterialId ?? 'bb-14';
   const bottomThickness = materialThickness(mats, bottomMaterialId);
   const bottomGroove = spec.drawerBottomGroove ?? 0.25;
-  const boxOuterWidth =
-    (frameless ? interiorWidth : layout.interiorOpeningWidth) - 2 * spec.drawerSlideClearance;
-  const boxDepthInside = cabinet.depth - spec.drawerBoxDepthReduction;
 
-  /*
-   * Box heights follow the front the layout actually produced, not the height
-   * stored on the drawer. A face frame re-fits those fronts to its rails, and
-   * reading the stored height here would build a box taller than the opening
-   * it has to pass through.
-   */
-  const fittedFront = new Map<number, number>();
-  const fittedOpening = new Map<number, number>();
-  for (const op of layout.openings) {
-    if (op.kind === 'drawer' && op.drawerIndex !== undefined) {
-      fittedFront.set(op.drawerIndex, op.frontHeight);
-      fittedOpening.set(op.drawerIndex, op.openingHeight);
-    }
-  }
-
-  cabinet.drawers.forEach((d, i) => {
-    // A false front is a fixed panel — no box, no bottom, no slides.
-    if (d.falseFront) return;
-    /*
-     * The box has to pass through the hole in front of it. On a frameless box
-     * that hole is the front itself, so the front is the right reference. On a
-     * face frame the front laps the rails and is larger than the opening it
-     * covers — size off the front there and the drawer will not go in.
-     */
-    const constrained =
-      spec.construction === 'faceFrame'
-        ? (fittedOpening.get(i) ?? d.frontHeight)
-        : (fittedFront.get(i) ?? d.frontHeight);
-    const boxHeight = d.boxHeightOverride ?? Math.max(2.5, constrained - spec.drawerBoxHeightReduction);
+  for (const box of drawerBoxSizes(cabinet, spec, layout, interiorWidth)) {
+    const i = box.index;
+    const boxOuterWidth = box.outerWidth;
+    const boxDepthInside = box.depth;
+    const boxHeight = box.height;
     if (boxOuterWidth <= 0 || boxDepthInside <= 0) {
       warnings.push(`${cabinet.name}: drawer ${i + 1} box does not fit — check width and depth.`);
-      return;
+      continue;
     }
     add({
       name: `Drawer ${i + 1} Box Side`,
@@ -1598,7 +1635,7 @@ export function generateCabinetParts(
         `${formatFrac(bottomThickness)}" panel in a ` +
         `${formatFrac(bottomGroove)}"-deep groove all round`,
     });
-  });
+  }
 
   // --- Sanity checks ------------------------------------------------------
   if (corner === 'diagonal' && cabinet.width - cabinet.depth < 8) {
