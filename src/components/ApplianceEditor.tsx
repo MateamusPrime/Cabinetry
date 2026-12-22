@@ -3,7 +3,8 @@ import { useProject } from '../store/useProject';
 import { DimInput, Field, NumInput, Select, Toggle } from './Inputs';
 import { formatFrac } from '../domain/units';
 import { overlapsInPlan } from '../domain/geometry';
-import { bridgeBottomForMicrowave } from '../domain/defaults';
+import { microwaveBottomOverRange } from '../domain/defaults';
+import { microwaveClearanceOf } from '../domain/jobOps';
 
 /**
  * Appliances need the same treatment as cabinets: a real editor. Height above
@@ -18,14 +19,14 @@ export function ApplianceEditor({ appliance, project }: { appliance: Appliance; 
 
   const top = appliance.mountHeight + appliance.height;
 
-  // An over-range microwave's top goes 30" over whatever it cooks above.
+  // An over-range microwave hangs at the job's clearance (20" unless changed)
+  // over whatever it cooks above, measured to its bottom.
   const cook = project.appliances
     .filter((a) => a.id !== appliance.id && (a.kind === 'range' || a.kind === 'cooktop') && overlapsInPlan(a, appliance))
     .sort((a, b) => b.mountHeight + b.height - (a.mountHeight + a.height))[0];
-  const overRangeBottom = Math.max(
-    0,
-    bridgeBottomForMicrowave(cook ? cook.mountHeight + cook.height : undefined) - appliance.height,
-  );
+  const cookTop = cook ? cook.mountHeight + cook.height : undefined;
+  const clearance = microwaveClearanceOf(project);
+  const overRangeBottom = microwaveBottomOverRange(cookTop, clearance);
 
   // Anything sharing this appliance's column, so the stack reads at a glance.
   const column = [...project.cabinets]
@@ -100,6 +101,17 @@ export function ApplianceEditor({ appliance, project }: { appliance: Appliance; 
       >
         <DimInput value={appliance.mountHeight} onChange={(n) => set({ mountHeight: n })} />
       </Field>
+      {appliance.kind === 'microwave' && cook && cookTop !== undefined && appliance.mountHeight > cookTop && (
+        <Field
+          label={`Space over the ${cook.name}`}
+          hint={`From the cooking surface to the bottom of the microwave. New ones go in at ${formatFrac(clearance)}" (Settings > Construction).`}
+        >
+          <DimInput
+            value={appliance.mountHeight - cookTop}
+            onChange={(n) => set({ mountHeight: cookTop + Math.max(0, n) })}
+          />
+        </Field>
+      )}
 
       <div className="row">
         <button className="sm" onClick={() => set({ mountHeight: 0 })} title="Sit it on the floor">
@@ -109,9 +121,9 @@ export function ApplianceEditor({ appliance, project }: { appliance: Appliance; 
           <button
             className="sm"
             onClick={() => set({ mountHeight: overRangeBottom })}
-            title="Microwave makers want its top, the underside of the cabinet it hangs from, 30in over the cooking surface"
+            title={`${formatFrac(clearance)}in from the cooking surface to the bottom of the microwave`}
           >
-            Over range (top at {formatFrac(overRangeBottom + appliance.height)}")
+            Over range ({formatFrac(clearance)}" clear, bottom at {formatFrac(overRangeBottom)}")
           </button>
         ) : (
           <button className="sm" onClick={() => set({ mountHeight: 66 })} title="Standard over-range clearance">

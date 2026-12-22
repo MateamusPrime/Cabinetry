@@ -25,7 +25,8 @@ import {
 } from './joineryOptions';
 import { formatFrac, formatIn } from '../domain/units';
 import { isEdgeband, isLumber, isSheet } from '../domain/materials';
-import { bridgeBottomForMicrowave } from '../domain/defaults';
+import { bridgeBottomForMicrowave, OTR_MICROWAVE_HEIGHT, RANGE_TOP } from '../domain/defaults';
+import { microwaveClearanceOf } from '../domain/jobOps';
 import { CabinetRunTools } from './RunTools';
 import { EditEffectCard } from './EditEffect';
 import { DesignCard, SaveToMyCabinets } from './MyCabinets';
@@ -66,6 +67,14 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
     if (!sizeBase || sizeBase.id !== cabinet.id) setSizeBase({ id: cabinet.id, project });
   };
   const spec = specFor(cabinet, project.defaults);
+  // A microwave this cabinet already carries sets the height; otherwise a
+  // typical 17" unit.
+  const microwaveUnder = project.appliances.find((a) => a.id === cabinet.overAppliance && a.kind === 'microwave');
+  const microwaveBridgeBottom = bridgeBottomForMicrowave(
+    RANGE_TOP,
+    microwaveClearanceOf(project),
+    microwaveUnder?.height ?? OTR_MICROWAVE_HEIGHT,
+  );
   const layout = computeFaceLayout(cabinet, spec, project.materials, crownContext(cabinet, project));
   const { parts, warnings } = generateCabinetParts(cabinet, project);
 
@@ -187,10 +196,10 @@ export function CabinetEditor({ cabinet, project }: { cabinet: Cabinet; project:
         <button
           className="sm"
           style={{ marginBottom: 8 }}
-          onClick={() => set({ mountHeight: bridgeBottomForMicrowave() })}
-          title="30in over a 36in range, where an over-range microwave's top (this cabinet's underside) has to sit"
+          onClick={() => set({ mountHeight: microwaveBridgeBottom })}
+          title={`Underside where the top of a ${formatFrac(microwaveUnder?.height ?? OTR_MICROWAVE_HEIGHT)}in microwave lands when it hangs ${formatFrac(microwaveClearanceOf(project))}in over a 36in range`}
         >
-          Hang for a microwave ({formatFrac(bridgeBottomForMicrowave())}")
+          Hang for a microwave ({formatFrac(microwaveBridgeBottom)}")
         </button>
       )}
 

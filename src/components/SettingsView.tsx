@@ -438,6 +438,14 @@ export function SettingsView() {
                   <DimInput value={d.cornerFillerWidth} onChange={(n) => updateDefaults({ cornerFillerWidth: n })} />
                 </Field>
 
+                <div className="section-title">Over the range</div>
+                <Field
+                  label="Space under an over-range microwave"
+                  hint="From the cooking surface to the bottom of the microwave. New microwaves over a range hang here, and the cabinet above fills to the uppers beside it."
+                >
+                  <DimInput value={d.microwaveClearance} onChange={(n) => updateDefaults({ microwaveClearance: n })} />
+                </Field>
+
                 <div className="section-title">Machining</div>
                 <MachiningDiagram d={d} />
                 <div className="row">

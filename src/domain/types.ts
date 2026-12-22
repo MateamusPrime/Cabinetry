@@ -258,6 +258,13 @@ export interface ConstructionSpec {
    * default is zero for framed work and 3" for frameless.
    */
   cornerFillerWidth: number;
+  /**
+   * Space between the cooking surface and the bottom of an over-range
+   * microwave. A microwave hung over a range, and the cabinet over it, are
+   * placed from this. Makers separately want the microwave's top at least
+   * 30" over the burners, which the warnings check.
+   */
+  microwaveClearance: number;
 
   /** Saw kerf used in nesting and cut lists. */
   kerf: number;

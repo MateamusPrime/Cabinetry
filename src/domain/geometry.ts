@@ -26,7 +26,6 @@ import {
 } from './partsGenerator';
 import {
   APPLIANCE_COLOR,
-  bridgeBottomForMicrowave,
   COOKTOP_CLEARANCE_MINIMUM,
   COOKTOP_TO_BARE_CABINET,
   COOKTOP_TO_MICROWAVE_CABINET,
@@ -1567,9 +1566,8 @@ export function layoutWarnings(project: Pick<Project, 'cabinets' | 'appliances' 
     for (const above of overhead) {
       if (!overlapsInPlan(cook, above)) continue;
       if (above.kind === 'microwave') {
-        // Microwave makers measure to the microwave's top, which is the
-        // underside of the cabinet it hangs from, not to its bottom. The 13"
-        // or so left under a standard unit is normal.
+        // Makers' floor is measured to the microwave's top, which is the
+        // underside of the cabinet it hangs from, not to its bottom.
         const toTop = above.mountHeight + above.height - cookTop;
         if (toTop < COOKTOP_TO_MICROWAVE_CABINET - 0.25) {
           const wantTop = cookTop + COOKTOP_TO_MICROWAVE_CABINET;
@@ -1604,7 +1602,8 @@ export function layoutWarnings(project: Pick<Project, 'cabinets' | 'appliances' 
         const room = bottom - cookTop;
         // A short cabinet over a range is a microwave bridge in all but name,
         // so say what its underside would have to reach for one to fit.
-        const needed = bridgeBottomForMicrowave(cookTop);
+        // That is the makers' floor, the least it can be.
+        const needed = cookTop + COOKTOP_TO_MICROWAVE_CABINET;
         out.push(
           cab.height <= 24
             ? `${cab.name} leaves ${room.toFixed(1)}" over ${cook.name} — not enough for a microwave. ` +

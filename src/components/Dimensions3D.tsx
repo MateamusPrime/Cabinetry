@@ -159,8 +159,13 @@ function ClearanceDimension({
  * This is the dimension that decides whether the kitchen passes inspection,
  * so it is drawn at the centre of the appliance where it cannot be missed and
  * turns red the moment it drops under what the thing above needs: 30" to a
- * bare cabinet, about 20" to a hood, and for an over-range microwave 30" to
- * its top (so the 13" or so under a standard unit reads as fine).
+ * bare cabinet, about 20" to a hood, and for an over-range microwave the
+ * makers' 30" to its top. The figure shown is always the open space, so a
+ * microwave reads as the gap to its bottom (20" by default).
+ *
+ * It stands three quarters of the way across rather than in the middle, and
+ * its label sits above halfway, so it stays clear of the width figure that
+ * runs across the top of the range.
  */
 function CookClearance({
   appliance,
@@ -179,7 +184,7 @@ function CookClearance({
   const gap = above - top;
   const colour = tight ? GAP_LINE : LINE;
 
-  const x = appliance.width / 2;
+  const x = appliance.width * 0.75;
   const z = appliance.depth;
   const tick = 3;
 
@@ -205,7 +210,7 @@ function CookClearance({
     >
       <DimLine pairs={pairs} color={colour} />
       <DimLabel
-        at={[x, (top + above) / 2, z]}
+        at={[x, top + gap * 0.6, z]}
         text={`${formatFrac(gap)}" ${label}`}
         tone={tight ? 'gap' : 'normal'}
       />
@@ -273,7 +278,8 @@ export function Dimensions3D({ project }: { project: Project }) {
               ? {
                   y: a.mountHeight,
                   label: 'to microwave',
-                  // Makers measure a microwave to its top, not its bottom.
+                  // Makers' floor is measured to a microwave's top, not its
+                  // bottom; the figure itself is the space under it.
                   tight: a.mountHeight + a.height - top < COOKTOP_TO_MICROWAVE_CABINET - 0.25,
                 }
               : {
