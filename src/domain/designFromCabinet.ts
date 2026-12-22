@@ -1,7 +1,7 @@
 import type { Axis, Cabinet, CustomPart, CustomPartKind, MaterialSlot, Project } from './types';
 import { buildCabinetGeometry, type Box3D } from './geometry';
 import { makePart } from './customDesign';
-import { specFor } from './partsGenerator';
+import { cornerBlockShape, specFor } from './partsGenerator';
 
 /**
  * Break a recipe cabinet into hand-editable parts, so a design can start from
@@ -109,7 +109,30 @@ export function designFromCabinet(
       skipped.push(b.label ?? b.role);
       continue;
     }
-    // Shaped and angled pieces only exist on corners and squaring blocks.
+    // A squaring block comes over as a brace part, its box the brace's
+    // outline, so it keeps its 45° shape and its screw hole.
+    if (kind === 'block' && b.polygon) {
+      const xs = b.polygon.map((p) => p[0]);
+      const zs = b.polygon.map((p) => p[1]);
+      const x0 = Math.min(...xs);
+      const z0 = Math.min(...zs);
+      parts.push(
+        makePart('block', {
+          name: b.label || undefined,
+          x: x0,
+          y: b.pos[1] - yBase - b.size[1] / 2,
+          z: z0,
+          w: Math.max(...xs) - x0,
+          h: b.size[1],
+          d: Math.max(...zs) - z0,
+          slot: 'box',
+          grain: 'none',
+          braceGap: cornerBlockShape(spec).gap,
+        }),
+      );
+      continue;
+    }
+    // Other shaped and angled pieces only exist on corner cabinets.
     if (b.polygon || b.rotY) {
       skipped.push(b.label ?? b.role);
       continue;

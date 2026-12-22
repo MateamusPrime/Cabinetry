@@ -53,6 +53,7 @@ import { cabinetFromLibrary, isLibraryKey, libraryIdOf, libraryKey } from '../do
 import { fitCabinetToDesign, starterDesign, syncDesignToSize } from '../domain/customDesign';
 import { materialThickness } from '../domain/materials';
 import { designFromCabinet } from '../domain/designFromCabinet';
+import { specFor, takesCornerBlocks } from '../domain/partsGenerator';
 import type { CabinetPreset } from '../domain/defaults';
 import type { CustomPart } from '../domain/types';
 import { applyStandards, makeProjectFrom } from '../domain/shopStandards';
@@ -344,11 +345,16 @@ function buildFromPreset(presetKey: string, p: Project): { cab: Cabinet; base: C
   const cab = preset.build(base, p.defaults);
   // A from-scratch box is drawn in this job's own stock thicknesses.
   if (presetKey.startsWith('custom-') && cab.design) {
+    const spec = specFor(cab, p.defaults);
     cab.design = starterDesign(
       cab.type,
       cab,
       materialThickness(p.materials, cab.boxMaterialId),
       materialThickness(p.materials, cab.backMaterialId),
+      // A base starts with the job's squaring blocks, when it uses them.
+      spec.cornerBlocks && takesCornerBlocks(cab)
+        ? { rip: spec.cornerBlockSize, gap: spec.cornerBlockGap }
+        : undefined,
     );
   }
   cab.name = `${preset.label.split('—')[0].trim()} ${p.cabinets.filter((c) => c.type === preset.type).length + 1}`;
