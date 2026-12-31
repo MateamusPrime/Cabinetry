@@ -118,8 +118,8 @@ in one file, `src/plans/plans.ts`; the pricing page (`/pricing`), the app, the
 connector and the checkout all read it.
 
 **Plans are off until someone switches them on**, and until then nothing is
-limited. The switch is in the database, not in a deploy, so it can be set for a
-date and undone at any time.
+limited and `/pricing` shows no plans or prices. The switch is in the database,
+not in a deploy, so it can be set for a date and undone at any time.
 
 What holds, and what doesn't:
 

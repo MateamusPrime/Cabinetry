@@ -188,7 +188,19 @@ describe('the pricing page', () => {
     return calls;
   };
 
+  it('shows no plans or prices until plans have a start date', () => {
+    usePlan.setState({ startsAt: null, checkout: true });
+    for (const status of ['signedOut', 'idle'] as const) {
+      useSync.setState({ status, email: status === 'idle' ? 'ed@example.com' : null });
+      render(<PricingPage />);
+      expect(document.body.textContent).toMatch(/Everything is free to use today/);
+      expect(document.body.textContent).not.toMatch(/\$|Estimator|Shop/);
+      cleanup();
+    }
+  });
+
   it('shows every price, and no way to pay until checkout is open', () => {
+    usePlan.setState({ startsAt: TOMORROW });
     useSync.setState({ status: 'signedOut' });
     render(<PricingPage />);
     expect(screen.getByText('$29')).toBeTruthy();
