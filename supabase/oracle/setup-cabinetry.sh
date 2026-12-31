@@ -11,6 +11,8 @@
 #                                    end date
 #   --start-plans WHEN               set the date plans apply from: "now", a date
 #                                    (YYYY-MM-DD, US Central) or "off" for none
+#   --check-key                      check the key the site's Worker uses, and say
+#                                    why if the API turns it down
 #   --server-key                     print the key the site's Worker uses, and
 #                                    nothing else
 #
@@ -129,6 +131,7 @@ run_sql() {
 }
 
 b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+SIGN='import hashlib,hmac,os,sys; sys.stdout.buffer.write(hmac.new(os.environ["JWT_SECRET"].encode(), sys.stdin.buffer.read(), hashlib.sha256).digest())'
 # A key for the database role cabinetry_server, signed the way the API expects.
 make_server_key() {
   local secret now head body
@@ -140,16 +143,45 @@ make_server_key() {
   # The secret goes in through the environment, so it never shows in the
   # server's list of running commands.
   printf '%s.%s.%s' "$head" "$body" "$(printf '%s.%s' "$head" "$body" |
-    JWT_SECRET="$secret" python3 -c 'import hashlib,hmac,os,sys; sys.stdout.buffer.write(hmac.new(os.environ["JWT_SECRET"].encode(), sys.stdin.buffer.read(), hashlib.sha256).digest())' | b64url)"
+    JWT_SECRET="$secret" python3 -c "$SIGN" | b64url)"
 }
-# True when the API accepts that key and answers with it.
-check_server_key() {
+# Ask the API something with that key. Prints the body, then the HTTP status on
+# a line of its own (000 when nothing answered).
+call_with_key() {
   local url
   url=$(env_get SUPABASE_PUBLIC_URL)
   # Headers go in through stdin, so the key never shows in the process list.
   printf 'apikey: %s\nAuthorization: Bearer %s\n' "$(env_get ANON_KEY)" "$1" |
-    curl -fsS --max-time 15 -X POST "${url%/}/rest/v1/rpc/plan_rollout" -H @- \
-    -H 'Content-Type: application/json' -H 'Content-Profile: cabinetry' -d '{}' | grep -q starts_at
+    curl -sS --max-time 15 -w '\n%{http_code}\n' -X POST "${url%/}/rest/v1/rpc/plan_rollout" -H @- \
+    -H 'Content-Type: application/json' -H 'Content-Profile: cabinetry' -d '{}' 2>&1 || true
+}
+# True when the API accepts that key and answers with it.
+check_server_key() {
+  local answer
+  answer=$(call_with_key "$1")
+  [ "$(tail -n1 <<< "$answer")" = 200 ] && [[ "$answer" == *starts_at* ]]
+}
+# Say why the API turned the key down. Prints no key and no secret, only
+# whether they match.
+explain_server_key() {
+  local answer secret used anon signed hook
+  answer=$(call_with_key "$1")
+  echo "the API answered: $(tail -n1 <<< "$answer") $(sed '$d' <<< "$answer" | tr '\n' ' ' | cut -c1-400)"
+  secret=$(env_get JWT_SECRET)
+  used=$("${DOCKER[@]}" inspect "$REST" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^PGRST_JWT_SECRET=//p')
+  case "$used" in
+    "$secret") echo "signing secret: the API uses the one in the .env" ;;
+    '') echo "signing secret: not in the API container's settings" ;;
+    '{'* | '['*) echo "signing secret: the API uses a set of keys ($(grep -o '"kty" *: *"[A-Za-z]*"' <<< "$used" | sort | uniq -c | tr -s ' \n' ' '))" ;;
+    *) echo "signing secret: the API uses a DIFFERENT one from the .env" ;;
+  esac
+  anon=$(env_get ANON_KEY)
+  signed=$(printf '%s' "${anon%.*}" | JWT_SECRET="$secret" python3 -c "$SIGN" | b64url)
+  if [ "$signed" = "${anon##*.}" ]; then echo "anon key: signed with the .env secret"; else echo "anon key: NOT signed with the .env secret"; fi
+  hook=$("${DOCKER[@]}" inspect "$REST" --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^PGRST_DB_PRE_REQUEST=//p')
+  [ -n "$hook" ] || hook=$(run_sql "select split_part(c, '=', 2) from pg_db_role_setting s join pg_roles r on r.oid = s.setrole, unnest(s.setconfig) c where r.rolname = 'authenticator' and c like 'pgrst.db_pre_request=%' limit 1;")
+  echo "check run before each API request: ${hook:-none}"
+  echo "role: $(run_sql "select case when pg_has_role('authenticator', 'cabinetry_server', 'member') then 'the API may use cabinetry_server' else 'the API may NOT use cabinetry_server' end;")"
 }
 
 case "${1:-}" in
@@ -177,6 +209,12 @@ case "${1:-}" in
     printf '%s' "$KEY" >&3
     echo "The key works and was printed."
     exit 0 ;;
+  --check-key)
+    say "Checking the key for the site's Worker"
+    KEY=$(make_server_key)
+    if check_server_key "$KEY"; then echo "ok: the API accepts it"; exit 0; fi
+    explain_server_key "$KEY"
+    die "the API does not accept the Worker's key" ;;
   --*) die "unknown option: $1" ;;
 esac
 
@@ -231,8 +269,12 @@ fi
 
 say "Checking the key for the site's Worker"
 for i in 1 2 3 4 5 6; do
-  if check_server_key "$(make_server_key)" 2>/dev/null; then echo "ok: the API accepts it (print it with --server-key)"; break; fi
-  [ "$i" = 6 ] && die "the API does not accept the Worker's key yet. Everything else is set up"
+  KEY=$(make_server_key)
+  if check_server_key "$KEY"; then echo "ok: the API accepts it (print it with --server-key)"; break; fi
+  if [ "$i" = 6 ]; then
+    explain_server_key "$KEY"
+    die "the API does not accept the Worker's key yet. Everything else is set up"
+  fi
   sleep 3
 done
 
