@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Cabinetry's own sign-in service, beside the one another app (Cards on the
-# Loose) already runs on the same self-hosted Supabase.
+# A separate sign-in service for Cabinetry, beside the one a self-hosted
+# Supabase already runs.
 #
 # Both share one database, so accounts are the same everywhere. This second
 # copy of the Supabase sign-in service (GoTrue) only changes what Cabinetry's

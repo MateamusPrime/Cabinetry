@@ -1,8 +1,8 @@
 /**
  * The tools the Cabinetry connector offers Claude. Every one is a pure
  * calculation over the same domain code the app runs: nothing is stored and
- * no saved job is touched, so they are all read-only. Once plans are switched
- * on, `needs` ties a tool to the plans that include it.
+ * no saved job is touched, so they are all read-only. `needs` ties a tool to
+ * the plans that include it.
  */
 import { APPLIANCE_PRESETS, CABINET_PRESETS, DEFAULT_CONSTRUCTION, makeCabinet, makeProject } from '../domain/defaults';
 import { computeEstimate } from '../domain/estimate';

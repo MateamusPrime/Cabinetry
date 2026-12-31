@@ -69,7 +69,7 @@ export default function App() {
 
   // Cloud sync, when this build has a server configured. A no-op otherwise.
   useEffect(() => useSync.getState().init(), []);
-  // Whether plans are switched on, for visitors who are not signed in too.
+  // The plan start date, for visitors who are not signed in too.
   useEffect(() => {
     if (syncConfig()) void loadSitePlans();
   }, []);

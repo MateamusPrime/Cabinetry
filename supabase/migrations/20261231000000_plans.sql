@@ -1,21 +1,9 @@
 -- Plans: what each account pays for, and the one limit the database itself
 -- keeps (how many jobs a plan stores in the cloud).
 --
--- Nothing here limits anyone until plans are switched on:
---
---   select cabinetry.start_plans('2027-02-01');  -- from that day
---   select cabinetry.start_plans(now());         -- right away
---   select cabinetry.start_plans(null);          -- off again
---
--- Giving someone a plan without a payment (the owner, a trial, a favour):
---
---   select cabinetry.give_plan('someone@example.com', 'shop');
---   select cabinetry.give_plan('someone@example.com', 'estimator', now() + interval '2 months', 'trial');
---   select cabinetry.give_plan('someone@example.com', 'free');  -- take it back
---
 -- An account can read its own plan and nothing else. Only the site's Worker
 -- (role cabinetry_server) records payments, and only the database owner can
--- give plans or switch plans on.
+-- call give_plan and start_plans.
 --
 -- Needs the cabinetry schema from 20261205000000_cabinetry_schema.sql. Safe to
 -- run more than once, and it touches nothing outside the cabinetry schema
@@ -37,14 +25,14 @@ insert into cabinetry.plans (id, rank, saved_jobs) values
   ('shop',      2, null)
 on conflict (id) do update set rank = excluded.rank, saved_jobs = excluded.saved_jobs;
 
--- When plans start to count. One row; null means they don't.
+-- The date plans apply from. One row; null means no date is set.
 create table if not exists cabinetry.plan_settings (
   only_row boolean primary key default true check (only_row),
   starts_at timestamptz
 );
 insert into cabinetry.plan_settings (only_row) values (true) on conflict do nothing;
 
--- Plans given by hand.
+-- Plans set directly, without a subscription.
 create table if not exists cabinetry.plan_grants (
   user_id    uuid        primary key references auth.users (id) on delete cascade,
   plan       text        not null references cabinetry.plans (id),

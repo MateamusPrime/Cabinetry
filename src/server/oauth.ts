@@ -189,9 +189,9 @@ function signInFirst(origin: string, expired: boolean): Response {
 }
 
 /**
- * What a connector request may do. Until plans start, anyone can use every
- * tool, as before. After that, the tools that need an account ask for a
- * sign-in, and the account's plan decides which of them answer.
+ * What a connector request may do. From the plan start date, the tools that
+ * need an account ask for a sign-in, and the account's plan decides which of
+ * them answer. Before it, every tool is open.
  */
 export async function connectorAccess(
   request: Request,

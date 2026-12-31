@@ -7,19 +7,15 @@
 #
 # Once it has run, these do one thing each and change nothing else:
 #
-#   --give-plan EMAIL PLAN [UNTIL]   put an account on a plan (free, estimator,
-#                                    shop) without a payment; UNTIL is a date,
-#                                    and without it the plan doesn't run out
-#   --start-plans WHEN               switch plans on: "now", a date such as
-#                                    2027-02-01 (midnight Central), or "off" to
-#                                    open everything again
-#   --server-key                     print the key the site's Worker signs in
-#                                    with, and nothing else, so it can be piped
-#                                    straight into Cloudflare unseen:
-#     ssh HOST 'sudo bash setup-cabinetry.sh --server-key' | npx wrangler secret put CABINETRY_SERVER_KEY --name cabinetry
+#   --give-plan EMAIL PLAN [UNTIL]   set an account's plan; UNTIL is an optional
+#                                    end date
+#   --start-plans WHEN               set the date plans apply from: "now", a date
+#                                    (YYYY-MM-DD, US Central) or "off" for none
+#   --server-key                     print the key the site's Worker uses, and
+#                                    nothing else
 #
 # sudo is needed wherever the Supabase .env is readable only by root (the
-# usual case for a server install, such as /srv/supabase/.env). Without sudo
+# usual case for a server install). Without sudo
 # the script tries `sudo -n` for each step that needs root and stops with a
 # clear message if that isn't allowed.
 #
@@ -165,7 +161,7 @@ case "${1:-}" in
     exit 0 ;;
   --start-plans)
     [ $# -eq 2 ] || die "use: --start-plans now | DATE | off"
-    say "Switching plans"
+    say "Setting the plan start date"
     case "$2" in
       off) WHEN="" ;;
       # A plain date means midnight Central; the server's own clock is UTC,
@@ -236,7 +232,7 @@ fi
 say "Checking the key for the site's Worker"
 for i in 1 2 3 4 5 6; do
   if check_server_key "$(make_server_key)" 2>/dev/null; then echo "ok: the API accepts it (print it with --server-key)"; break; fi
-  [ "$i" = 6 ] && die "the API does not accept the Worker's key yet, so plans can't be switched on. Everything else is set up"
+  [ "$i" = 6 ] && die "the API does not accept the Worker's key yet. Everything else is set up"
   sleep 3
 done
 

@@ -5,10 +5,9 @@ price the job — all from one model. Change a cabinet and the cut list, the
 nesting diagrams, and the estimate all move with it.
 
 Runs entirely in your browser. Your projects live in local storage and export
-to a file when you want a backup. If the build is pointed at a sync server and
-you sign in, jobs also sync to the cloud so they follow you to any browser or
-device (see [Cloud sync](#cloud-sync)). Without that, nothing is uploaded
-anywhere.
+to a file when you want a backup. Sign in and jobs also sync to the cloud, so
+they follow you to any browser or device (see [Cloud sync](#cloud-sync)).
+Without signing in, your jobs stay in your browser.
 
 ## What it looks like
 
@@ -56,40 +55,23 @@ The result lands in `dist/`. Run `npm run preview` to serve it locally.
 
 `dist/` is a plain static site meant to be served from the root of its domain.
 
-## Hosting
+## Use it online
 
-The live site is https://cabinetry.tallystickstudios.com (also reachable at
-https://cabinetry.mwfranzen55.workers.dev), a Cloudflare Worker that serves `dist/` as static assets (`wrangler.jsonc`). Any
-path that isn't a real file falls back to `index.html`. Worker code only runs
-for the [Claude connector](#claude-connector) and its sign-in, and for
-[plans and payments](#plans-and-payments).
-
-Cloudflare builds and deploys it itself through Workers Builds, which is
-connected to this repository: every push to `main` runs `npm run build` and
-then `npx wrangler deploy`. Build logs are under the `cabinetry` Worker's
-**Deployments** tab in the Cloudflare dashboard. No GitHub secrets are needed.
-
-Cloud sync is switched on at build time by `VITE_SUPABASE_URL` and
-`VITE_SUPABASE_ANON_KEY`. For the hosted site, add them as build variables on
-the `cabinetry` Worker (**Settings > Build > Variables and secrets**) and
-deploy again.
-
-Jobs are still stored in each visitor's own browser unless cloud sync is on.
+Cabinetry runs at https://cabinetry.tallystickstudios.com. You can start
+designing without an account. Jobs are stored in your own browser unless you
+sign in for [cloud sync](#cloud-sync).
 
 ## Claude connector
 
-The same Worker answers `/mcp`, a remote MCP server (Streamable HTTP, JSON
-responses, no sessions) that lets Claude use Cabinetry's own math. Ask Claude
-"lay out a 10-foot run with a sink base and a dishwasher" and it gets back the
-layout, the cut list, the sheet layouts and the price from the code the app
-runs. Every tool is a read-only calculation; no saved job is opened or changed.
+The site has a remote MCP server at `/mcp` (Streamable HTTP, JSON responses, no
+sessions) that lets Claude use Cabinetry's own math. Ask Claude "lay out a
+10-foot run with a sink base and a dishwasher" and it gets back the layout, the
+cut list, the sheet layouts and the price from the code the app runs. Every
+tool is a read-only calculation; no saved job is opened or changed.
 
-Until [plans](#plans-and-payments) are switched on, no account is needed. After
-that the catalog stays open to anyone, and the other tools ask Claude to sign
-the person in to Cabinetry (OAuth, on this same site) and answer by plan:
-Estimator gets the run layout, the estimate and the job file; Shop also gets
-the cut list, the sheet layouts and the itemised material list. Someone can end
-a connection from the account menu at the top right.
+The catalog is open to anyone. The other tools may ask you to sign in to
+Cabinetry first. You can end a connection at any time from the account menu at
+the top right.
 
 | Tool | What it returns |
 | --- | --- |
@@ -108,65 +90,9 @@ To use it, add a custom connector in Claude (**Settings > Connectors > Add
 custom connector**) with the URL `https://cabinetry.tallystickstudios.com/mcp`.
 
 Code: `src/connector/` (run spec, reports, tools, the MCP handler),
-`src/server/oauth.ts` (sign-in) and `src/worker/index.ts` (routing). `src/domain/jobOps.ts` holds the job
-migration and appliance stacking the app and the connector share.
-
-## Plans and payments
-
-Three plans: Free, Estimator and Shop. Names, prices and what each includes are
-in one file, `src/plans/plans.ts`; the pricing page (`/pricing`), the app, the
-connector and the checkout all read it.
-
-**Plans are off until someone switches them on**, and until then nothing is
-limited and `/pricing` shows no plans or prices. The switch is in the database,
-not in a deploy, so it can be set for a date and undone at any time.
-
-What holds, and what doesn't:
-
-- **Enforced on the server:** which connector tools answer, and how many jobs
-  the cloud library takes. An account can read its own plan and can't write it.
-- **Only hidden in the app:** the cut list, sheet layouts and prices are worked
-  out in the visitor's own browser, from code that is public in this
-  repository. A locked page keeps honest people on the right plan; it won't
-  stop someone technical. The license is what forbids that.
-- **Never taken away:** jobs saved before plans start, or on a bigger plan,
-  still open, change and sync on Free. Only adding another one is refused.
-
-### Setting it up
-
-All on the server that runs Supabase unless it says otherwise.
-
-1. Run `setup-cabinetry.sh` again. It adds the plan tables and checks the key
-   the site's Worker will use.
-2. Give the Worker that key without showing it (from any computer signed in to
-   Cloudflare with wrangler):
-   `ssh HOST 'sudo bash setup-cabinetry.sh --server-key' | npx wrangler secret put CABINETRY_SERVER_KEY --name cabinetry`.
-   It can read a plan and record a payment, and nothing else in the database.
-3. Put your own account on the top plan:
-   `sudo bash setup-cabinetry.sh --give-plan you@example.com shop`. The same
-   line gives anyone a plan for free, with an optional end date.
-4. To take payments, in Stripe: create an API key and a webhook endpoint for
-   `https://<site>/api/stripe` with the events `checkout.session.completed`,
-   `customer.subscription.created`, `.updated`, `.deleted`, `.paused` and
-   `.resumed`. Add them to the Worker as the secrets `STRIPE_SECRET_KEY` and
-   `STRIPE_WEBHOOK_SECRET`. Products, prices and the billing page are made from
-   `plans.ts` the first time someone checks out. Without the two secrets the
-   pricing page says checkout opens soon.
-5. Switch plans on: `sudo bash setup-cabinetry.sh --start-plans 2027-02-01` (or
-   `now`, or `off`). With a date, the app tells everyone ahead of time.
-
-Changing a price in `plans.ts` applies to new subscribers; people already
-subscribed keep theirs. The card is only ever typed on Stripe's pages.
-
-The site's name and address are in `src/site.ts`. The sign-in, connector and
-checkout addresses follow whatever address the visitor is on, so moving to
-another domain means changing that file, the custom domain on the Worker, the
-Turnstile widget's hostnames, the Stripe webhook address, and the `--site`
-given to `setup-cabinetry-auth.sh`. Anyone who added the connector adds it again
-at the new address.
-
-Code: `src/plans/` (plans and the app's side), `src/server/` (the Worker's
-side), `supabase/migrations/20261231000000_plans.sql` (tables and the job limit).
+`src/server/oauth.ts` (sign-in) and `src/worker/index.ts` (routing).
+`src/domain/jobOps.ts` holds the job migration and appliance stacking the app
+and the connector share.
 
 ## Jobs
 
@@ -177,103 +103,38 @@ open first.
 
 Storage is per browser. A job saved in Chrome is not visible in another browser
 or on another machine — use **Export** to write a `.json` file and **Import** to
-open it elsewhere, or turn on [cloud sync](#cloud-sync). `demo-kitchen.cabinetry.json` in this folder is a worked
+open it elsewhere, or sign in for [cloud sync](#cloud-sync). `demo-kitchen.cabinetry.json` in this folder is a worked
 example: a corner base, sink base with a false front, drawer bank, pantry,
 corner wall cabinet, crown, and two appliances.
 
 ## Cloud sync
 
-Optional. With it set up, the **Sign in** button at the top right offers **Email me a sign-in link**.
-Once signed in, the job library and the open job sync on their own: a few
-seconds after a change, when the page comes back into view, when the
+Optional. Use the **Sign in** button at the top right and Cabinetry emails you
+a sign-in link. Once signed in, the job library and the open job sync on their
+own: a few seconds after a change, when the page comes back into view, when the
 connection returns, and every couple of minutes. Each job keeps the newest
 save, wherever it was made. Offline, everything keeps working in the browser
 and catches up when the connection is back. Signing out leaves every job in
 the browser.
 
-It needs a Supabase instance (hosted or self-hosted). Setting one up:
+Each person only ever sees their own jobs; row level security in the database
+enforces it on the server.
 
-1. Create the `cabinetry` schema and its tables with the files in
-   `supabase/migrations/`, in name order: `jobs` for the job library and
-   `shop_standards` for each account's saved shop standards. They touch
-   nothing outside that schema, so it can share an instance with another app.
-   On a self-hosted docker setup, run `sudo bash supabase/oracle/setup-cabinetry.sh`
-   on the server: it applies the migrations, adds `cabinetry` to the API's
-   exposed schemas, and prints the two values below. It needs sudo because the
-   Supabase `.env` (for example `/srv/supabase/.env`) is usually readable only
-   by root. Running it again is safe, and is how a server set up earlier gets a
-   newer migration. On hosted Supabase, run the SQL in the SQL editor and add
-   `cabinetry` under API settings, Exposed schemas.
-2. Add the address Cabinetry is served from to the instance's allowed redirect
-   URLs, so the emailed link comes back to the app. Self-hosted, that is
-   `ADDITIONAL_REDIRECT_URLS` (comma separated) in the same root-only `.env`:
-   edit it with `sudo nano /srv/supabase/.env`, then recreate the auth
-   service (`sudo docker compose up -d --no-deps auth` in that folder). The
-   setup script prints the exact command for your server. Hosted, it is under
-   Authentication, URL Configuration. The app asks for links back to its own
-   address with no trailing slash (`https://cabinetry.example.workers.dev`),
-   so list it exactly that way. A custom magic-link email template can link
-   straight to the app with
-   `https://<site>/auth/confirm?token_hash={{ .TokenHash }}&type=email`; the
-   default template's link works too.
-3. Build with `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` set (see
-   `.env.example`).
-4. Only if the instance has captcha protection on (sign-in fails with
-   "captcha protection: request disallowed"): also build with
-   `VITE_TURNSTILE_SITE_KEY`, the site key of the Cloudflare Turnstile widget
-   whose secret the Supabase auth server uses, and add the Cabinetry address
-   to that widget's hostnames in Cloudflare. The sign-in form then shows the
-   Turnstile check and sends its token with the email request.
-
-Each person only ever sees their own jobs; row level security in the
-migration enforces it on the server.
+Under the hood this is Supabase: the tables are in `supabase/migrations/`, and
+`src/sync/` is the app's side. A build with no sync server set keeps every job
+in the browser. The build settings are described in `.env.example`.
 
 ### Clients and job addresses
 
 A job's site address is kept as separate street, unit, city, state and ZIP
 fields, and jobs can be linked to a saved client (Jobs › Clients, or the
-Client box in Settings › Project). Signed in, clients sync to the
-`cabinetry.clients` table, which has a column for each part of the address,
-and the jobs table gains `client_id` and `site_*` columns worked out from each
-saved job, so the database can answer "every job in Tyler" directly. A server
-set up before this needs `setup-cabinetry.sh` run again for the new
-migration; until then clients stay in each browser.
+Client box in Settings › Project). Signed in, clients sync along with the
+jobs, and each part of the address has its own column, so the database can
+answer "every job in this city" directly.
 
 The address search box above the fields uses
-[Geoapify](https://www.geoapify.com/) autocomplete. Build with
-`VITE_GEOAPIFY_KEY` set to a Geoapify API key to switch it on (the free plan
-needs no card). Without the key the search box is hidden and the fields are
-typed by hand. The key ships in the page, so limit it to the site's address
-in the Geoapify dashboard.
-
-### Cabinetry's own sign-in email (shared server)
-
-When Cabinetry shares a self-hosted Supabase with another app, sign-in emails
-come from that app's sender, with its subject and template, and its links go to
-that app. `supabase/oracle/setup-cabinetry-auth.sh` gives Cabinetry its own
-copy of the sign-in service on the same database (same accounts), with its own
-sender, subject lines and email (`public/auth-email/`, served by this site),
-and links that land on `/auth/confirm` here. It leaves the other app's sign-in
-service and the API gateway alone, and adds one route,
-`https://<api host>/cabinetry-auth/v1/`, to the server's Caddy config, in
-whichever file holds the API site (the Caddyfile or a file it imports, such as
-`conf.d/*.caddy`). A route already added by hand is left as it is. If that
-Caddy file is also kept in another repo, add the same lines there, or that
-repo's next deploy of the file drops the route.
-
-1. Deploy this site first, so the email templates are live.
-2. On the server: `sudo bash setup-cabinetry-auth.sh --from signin@yourdomain.com`.
-   Serve the site from a subdomain of that same domain (`--site`, default
-   `https://cabinetry.tallystickstudios.com`): Gmail tends to file a sign-in
-   email as spam when its link points somewhere other than the sender's
-   domain, and when the sender is a "noreply" address.
-   The mail account the server already uses must be allowed to send from that
-   address (verify the domain with the mail provider).
-3. Build with `VITE_SUPABASE_AUTH_URL` set to the address it prints
-   (`https://<api host>/cabinetry-auth/v1`), then deploy.
-
-`--remove` takes it all back out; then drop `VITE_SUPABASE_AUTH_URL` from the
-build to return to the shared sign-in.
+[Geoapify](https://www.geoapify.com/) autocomplete. In a build without a
+Geoapify key the box is hidden and the fields are typed by hand.
 
 ## The five tabs
 
@@ -551,9 +412,9 @@ src/
     jobOps.ts          loading older jobs, hanging a cabinet over an appliance
     __tests__/
   connector/         the Claude connector (MCP tools over the domain layer)
-  plans/             plans, prices and what each one unlocks in the app
+  plans/             plans and what each one includes
   server/            the Worker's side: connector sign-in, plans, payments
-  worker/            Cloudflare Worker entry: /mcp, everything else is static
+  worker/            Cloudflare Worker entry; the app itself is static files
   components/        views and controls
     __tests__/
   store/             project state and local persistence
