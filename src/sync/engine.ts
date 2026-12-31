@@ -41,7 +41,11 @@ export interface OutgoingJob {
 export interface JobsApi {
   /** Rows changed after `since`, or every row when `since` is null. */
   pull(since: string | null): Promise<RemoteJob[]>;
-  push(rows: OutgoingJob[]): Promise<void>;
+  /**
+   * Resolves with the ids the server kept, or nothing when it kept them all.
+   * A job over the plan's limit is left out (supabase/migrations, plans).
+   */
+  push(rows: OutgoingJob[]): Promise<string[] | void>;
 }
 
 export interface SyncResult {
@@ -49,6 +53,8 @@ export interface SyncResult {
   changed: string[];
   /** Local changes the server accepted. */
   pushed: number;
+  /** Jobs only in this browser because the plan's cloud library is full. */
+  held?: number;
 }
 
 /**
@@ -171,6 +177,7 @@ export async function syncOnce(
   api: JobsApi,
   userId: string,
   store: KeyValueStore = localStorage,
+  { retryHeld = false }: { retryHeld?: boolean } = {},
 ): Promise<SyncResult> {
   const rows = await api.pull(pullFrom(readLedger(store).cursor));
 
@@ -183,22 +190,34 @@ export async function syncOnce(
   }
   writeLedger(merged.ledger, store);
 
-  const outgoing = outgoingRows(merged.jobs, merged.ledger, userId);
+  // Jobs the plan had no room for wait here until a place could have opened:
+  // a delete on either side, or a new plan.
+  const pending = merged.ledger.pending;
+  const sendHeld =
+    retryHeld || Object.values(pending).some((p) => p.op === 'delete') || merged.changed.some((id) => !merged.jobs[id]);
+  const outgoing = outgoingRows(merged.jobs, merged.ledger, userId)
+    .filter((r) => sendHeld || !pending[r.id]?.held)
+    // Deletes first, so the places they free are there for the rest; then the
+    // newest work, so that is what goes up when there isn't room for all.
+    .sort((a, b) => Number(b.deleted) - Number(a.deleted) || time(b.updated_at) - time(a.updated_at));
   let pushed = 0;
   for (let i = 0; i < outgoing.length; i += PUSH_BATCH) {
     const batch = outgoing.slice(i, i + PUSH_BATCH);
-    await api.push(batch);
+    const kept = await api.push(batch);
+    const keptIds = kept ? new Set(kept) : null;
     // Clear only what was sent. A job saved again mid-push stays pending.
     const ledger = readLedger(store);
     for (const row of batch) {
       const pend = ledger.pending[row.id];
       if (pend && pend.op === (row.deleted ? 'delete' : 'upsert') && pend.at === row.updated_at) {
-        delete ledger.pending[row.id];
+        if (!keptIds || keptIds.has(row.id)) delete ledger.pending[row.id];
+        else ledger.pending[row.id] = { ...pend, held: true };
       }
     }
     writeLedger(ledger, store);
-    pushed += batch.length;
+    pushed += keptIds ? batch.filter((r) => keptIds.has(r.id)).length : batch.length;
   }
 
-  return { changed: merged.changed, pushed };
+  const held = Object.values(readLedger(store).pending).filter((p) => p.held).length;
+  return { changed: merged.changed, pushed, ...(held ? { held } : {}) };
 }

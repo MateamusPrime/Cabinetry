@@ -11,7 +11,12 @@ import type { KeyValueStore } from '../store/jobLibrary';
 
 export const LEDGER_KEY = 'cabinetry.sync.v1';
 
-export type PendingOp = { op: 'upsert' | 'delete'; at: string };
+export type PendingOp = {
+  op: 'upsert' | 'delete';
+  at: string;
+  /** The cloud had no room for this job on the current plan. Not resent until something frees a place. */
+  held?: boolean;
+};
 
 export interface SyncLedger {
   /** The newest server change already pulled, or null to pull everything. */

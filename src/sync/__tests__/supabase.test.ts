@@ -80,9 +80,9 @@ describe('Supabase client', () => {
     await api.pushJobs(access_token, []);
     await api.pullJobs(access_token, '2026-12-01T12:00:00+00:00');
     const [push, pull] = server.calls;
-    expect(push.path).toBe('/rest/v1/jobs?on_conflict=user_id,id');
+    expect(push.path).toBe('/rest/v1/jobs?on_conflict=user_id,id&select=id');
     expect(push.headers['Content-Profile']).toBe('cabinetry');
-    expect(push.headers.Prefer).toBe('resolution=merge-duplicates,return=minimal');
+    expect(push.headers.Prefer).toBe('resolution=merge-duplicates,return=representation');
     expect(push.headers.Authorization).toBe(`Bearer ${access_token}`);
     expect(pull.headers['Accept-Profile']).toBe('cabinetry');
     expect(pull.path).toContain('synced_at=gt.2026-12-01T12%3A00%3A00%2B00%3A00');

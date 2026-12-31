@@ -32,16 +32,23 @@ import { AddPlacementPicker, presetFitsPlacement } from './components/RunTools';
 import { MyCabinetsSection } from './components/MyCabinets';
 import { DesignerPage } from './components/designer/DesignerPage';
 import { startRouteSync, useRoute } from './store/route';
+import { PlanLock, PlansNotice } from './components/PlanLock';
+import { PricingPage } from './components/PricingPage';
+import { useCan } from './plans/usePlan';
+import { loadSitePlans } from './plans/api';
+import { syncConfig } from './sync/config';
+import type { Feature } from './plans/plans';
+import { SITE_NAME } from './site';
 
 // Three.js is roughly three quarters of the bundle. Splitting it out keeps
 // the cut list and estimate views loading without the 3D engine.
 const Scene3D = lazy(() => import('./components/Scene3D').then((m) => ({ default: m.Scene3D })));
 
-const TABS: { id: ViewMode; label: string }[] = [
+const TABS: { id: ViewMode; label: string; needs?: Feature }[] = [
   { id: 'design', label: '3D Design' },
-  { id: 'cutlist', label: 'Cut list' },
-  { id: 'nesting', label: 'Cut diagrams' },
-  { id: 'estimate', label: 'Estimate' },
+  { id: 'cutlist', label: 'Cut list', needs: 'cutList' },
+  { id: 'nesting', label: 'Cut diagrams', needs: 'sheetLayouts' },
+  { id: 'estimate', label: 'Estimate', needs: 'prices' },
   { id: 'settings', label: 'Settings' },
 ];
 
@@ -62,6 +69,11 @@ export default function App() {
 
   // Cloud sync, when this build has a server configured. A no-op otherwise.
   useEffect(() => useSync.getState().init(), []);
+  // Whether plans are switched on, for visitors who are not signed in too.
+  useEffect(() => {
+    if (syncConfig()) void loadSitePlans();
+  }, []);
+  const showPrices = useCan('prices');
   // After sync, which may tidy a sign-in link out of the address first.
   useEffect(() => startRouteSync(), []);
 
@@ -78,7 +90,7 @@ export default function App() {
       <header className="topbar">
         <div className="brand">
           <BrandMark />
-          <span className="brand-name">Cabinetry</span>
+          <span className="brand-name">{SITE_NAME}</span>
         </div>
         <div className="job">
           <span className="job-name" title={project.name}>{project.name}</span>
@@ -100,6 +112,7 @@ export default function App() {
               onClick={() => setView(t.id)}
             >
               {t.label}
+              {t.needs && <TabLock feature={t.needs} />}
             </button>
           ))}
         </nav>
@@ -111,7 +124,7 @@ export default function App() {
             <span>
               <b>{(linearFeet(project.cabinets).base + linearFeet(project.cabinets).wall + linearFeet(project.cabinets).tall).toFixed(1)}</b> lin ft
             </span>
-            <span className="price">{money(est.clientTotal)}</span>
+            {showPrices && <span className="price">{money(est.clientTotal)}</span>}
           </div>
         )}
         <div className="theme-toggle">
@@ -119,6 +132,7 @@ export default function App() {
         </div>
         <AccountMenu />
       </header>
+      <PlansNotice />
 
       <div className="body">
         {view === 'design' && <LeftPanel />}
@@ -129,9 +143,22 @@ export default function App() {
           <DesignerPage />
         ) : (
           <div className="main pad">
-            {view === 'cutlist' && <CutListView />}
-            {view === 'nesting' && <NestingView />}
-            {view === 'estimate' && <EstimateView />}
+            {view === 'cutlist' && (
+              <PlanLock feature="cutList">
+                <CutListView />
+              </PlanLock>
+            )}
+            {view === 'nesting' && (
+              <PlanLock feature="sheetLayouts">
+                <NestingView />
+              </PlanLock>
+            )}
+            {view === 'estimate' && (
+              <PlanLock feature="prices">
+                <EstimateView />
+              </PlanLock>
+            )}
+            {view === 'pricing' && <PricingPage />}
             {view === 'settings' && <SettingsView />}
             {view === 'jobs' && (
               <JobsPanel
@@ -161,6 +188,17 @@ export default function App() {
         )}
       </div>
     </div>
+  );
+}
+
+/** A small padlock on a page the current plan doesn't include. */
+function TabLock({ feature }: { feature: Feature }) {
+  if (useCan(feature)) return null;
+  return (
+    <svg className="tab-lock" viewBox="0 0 12 14" role="img" aria-label="Not in your plan">
+      <rect x="1" y="6" width="10" height="7.5" rx="1.5" fill="currentColor" />
+      <path d="M3.5 6V4a2.5 2.5 0 0 1 5 0v2" fill="none" stroke="currentColor" strokeWidth="1.4" />
+    </svg>
   );
 }
 
@@ -610,6 +648,8 @@ function DesignViewport() {
 function ProjectOverview({ onPick }: { onPick: (id: string) => void }) {
   const project = useProject((s) => s.project);
   const setView = useProject((s) => s.setView);
+  const showPrices = useCan('prices');
+  const showMaterials = useCan('materials');
   const est = useMemo(() => {
     try {
       return computeEstimate(project);
@@ -644,18 +684,20 @@ function ProjectOverview({ onPick }: { onPick: (id: string) => void }) {
   return (
     <div>
       <div className="section-title">Project</div>
-      <div className="kpi" style={{ marginBottom: 8 }}>
-        <div className="k">Client price</div>
-        <div className="v" style={{ color: 'var(--accent-2)' }}>{est ? money(est.clientTotal) : '—'}</div>
-        <div className="s">{est ? `${(est.effectiveMarginPct * 100).toFixed(0)}% margin · ${est.laborHours.total.toFixed(0)} shop hours` : ''}</div>
-      </div>
+      {showPrices && (
+        <div className="kpi" style={{ marginBottom: 8 }}>
+          <div className="k">Client price</div>
+          <div className="v" style={{ color: 'var(--accent-2)' }}>{est ? money(est.clientTotal) : '—'}</div>
+          <div className="s">{est ? `${(est.effectiveMarginPct * 100).toFixed(0)}% margin · ${est.laborHours.total.toFixed(0)} shop hours` : ''}</div>
+        </div>
+      )}
 
       <table>
         <tbody>
           <tr><td>Base run</td><td className="num">{lf.base.toFixed(1)} lf</td></tr>
           <tr><td>Wall run</td><td className="num">{lf.wall.toFixed(1)} lf</td></tr>
           <tr><td>Tall</td><td className="num">{lf.tall.toFixed(1)} lf</td></tr>
-          {est && (
+          {est && showMaterials && (
             <>
               <tr><td>Sheets</td><td className="num">{est.takeoff.sheetResults.reduce((a, r) => a + r.sheets.length, 0)}</td></tr>
               <tr><td>Board feet</td><td className="num">{est.takeoff.lumberPlans.reduce((a, p) => a + p.grossBoardFeet, 0).toFixed(0)}</td></tr>
@@ -683,7 +725,7 @@ function ProjectOverview({ onPick }: { onPick: (id: string) => void }) {
             <span className={`chip ${c.type}`}>{c.type}</span>
             <span style={{ flex: 1 }}>{c.name}</span>
             <span className="meta">
-              {est?.perCabinet.find((p) => p.cabinetId === c.id)
+              {showPrices && est?.perCabinet.find((p) => p.cabinetId === c.id)
                 ? money(est.perCabinet.find((p) => p.cabinetId === c.id)!.price)
                 : ''}
             </span>

@@ -162,7 +162,7 @@ describe('reports', () => {
     expect(plan.estimate.client_total).toBeGreaterThan(0);
     expect(plan.estimate.margin_pct).toBeGreaterThan(0);
     expect(plan.estimate.margin_pct).toBeLessThan(100);
-    expect(plan.sheet_goods.length).toBeGreaterThan(0);
+    expect(plan.sheet_goods!.length).toBeGreaterThan(0);
   });
 });
 

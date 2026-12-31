@@ -162,6 +162,8 @@ const line = (l: CostLine) => ({
   amount: round2(l.amount),
 });
 
+const sum = (lines: { amount: number }[]) => round2(lines.reduce((a, l) => a + l.amount, 0));
+
 /** The numbers a client sees, and the cost and margin behind them. */
 export function estimateHeadline(e: Estimate) {
   return {
@@ -179,23 +181,38 @@ export function estimateHeadline(e: Estimate) {
   };
 }
 
-export function estimateReport(project: Project, estimate: Estimate = computeEstimate(project)) {
+/**
+ * `materials` includes the itemised list to buy from. Without it each kind of
+ * material comes as one amount, which is what a price check needs.
+ */
+export function estimateReport(project: Project, materials = true, estimate: Estimate = computeEstimate(project)) {
   const e = estimate;
   return {
     job: project.name,
     currency: 'USD',
     note: "Prices come from the app's default material, hardware and labour rates, not a shop's saved standards.",
     summary: estimateHeadline(e),
-    materials: {
-      sheet_goods: e.sheetLines.map(line),
-      lumber: e.lumberLines.map(line),
-      trim: e.trimLines.map(line),
-      edgeband: e.edgebandLines.map(line),
-      hardware: e.hardwareCounts.map((h) => ({ item: h.item.name, qty: h.qty, amount: round2(h.amount) })),
-      finish: line(e.finishLine),
-      consumables: line(e.consumablesLine),
-      subtotal: round2(e.materialSubtotal),
-    },
+    materials: materials
+      ? {
+          sheet_goods: e.sheetLines.map(line),
+          lumber: e.lumberLines.map(line),
+          trim: e.trimLines.map(line),
+          edgeband: e.edgebandLines.map(line),
+          hardware: e.hardwareCounts.map((h) => ({ item: h.item.name, qty: h.qty, amount: round2(h.amount) })),
+          finish: line(e.finishLine),
+          consumables: line(e.consumablesLine),
+          subtotal: round2(e.materialSubtotal),
+        }
+      : {
+          sheet_goods: sum(e.sheetLines),
+          lumber: sum(e.lumberLines),
+          trim: sum(e.trimLines),
+          edgeband: sum(e.edgebandLines),
+          hardware: sum(e.hardwareCounts),
+          finish: round2(e.finishLine.amount),
+          consumables: round2(e.consumablesLine.amount),
+          subtotal: round2(e.materialSubtotal),
+        },
     labor: {
       lines: e.laborLines.map(line),
       hours: {
@@ -215,21 +232,25 @@ export function estimateReport(project: Project, estimate: Estimate = computeEst
 }
 
 /** One call's worth: the layout plus the headline of every report. */
-export function planReport(project: Project, layout: RunLayout | undefined) {
+export function planReport(project: Project, layout: RunLayout | undefined, materials = true) {
   const e = computeEstimate(project);
-  const sheets = sheetReport(project, {}, e);
+  const sheets = materials ? sheetReport(project, {}, e) : null;
   return {
     job: project.name,
     ...(layout ? { layout: layoutReport(layout) } : {}),
     cabinets: project.cabinets.filter((c) => !c.excluded).length,
-    parts: e.parts.reduce((a, p) => a + p.qty, 0),
-    sheet_goods: sheets.sheet_goods.map((s) => ({
-      material: s.material,
-      sheets_nested: s.sheets_nested,
-      sheets_to_buy: s.sheets_to_buy,
-      yield_pct: s.average_yield_pct,
-    })),
-    lumber: sheets.lumber,
+    ...(sheets
+      ? {
+          parts: e.parts.reduce((a, p) => a + p.qty, 0),
+          sheet_goods: sheets.sheet_goods.map((s) => ({
+            material: s.material,
+            sheets_nested: s.sheets_nested,
+            sheets_to_buy: s.sheets_to_buy,
+            yield_pct: s.average_yield_pct,
+          })),
+          lumber: sheets.lumber,
+        }
+      : {}),
     estimate: estimateHeadline(e),
     warnings: e.warnings,
   };

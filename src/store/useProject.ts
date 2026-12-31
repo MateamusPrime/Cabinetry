@@ -47,6 +47,7 @@ import {
 import { cabinetNeighbours, runProblems } from '../domain/runEdits';
 import { HANGS_UNDER_CABINET, looksLikeProject, microwaveClearanceOf, migrateProject, stackOver } from '../domain/jobOps';
 import { readJobs, writeJobs } from './jobLibrary';
+import { jobLimitMessage } from '../plans/usePlan';
 import { currentStandards } from './shopStandards';
 import { libraryCabinet } from './cabinetLibrary';
 import { cabinetFromLibrary, isLibraryKey, libraryIdOf, libraryKey } from '../domain/cabinetLibrary';
@@ -142,7 +143,7 @@ function persist(p: Project) {
   }
 }
 
-export type ViewMode = 'design' | 'designer' | 'cutlist' | 'nesting' | 'estimate' | 'settings' | 'jobs';
+export type ViewMode = 'design' | 'designer' | 'cutlist' | 'nesting' | 'estimate' | 'settings' | 'jobs' | 'pricing';
 
 interface ProjectState {
   project: Project;
@@ -1301,6 +1302,8 @@ export const useProject = create<ProjectState>((set, get) => {
     saveJob: () => {
       const p = get().project;
       const jobs = readJobs();
+      const full = jobLimitMessage(jobs, p.id);
+      if (full) return full;
       const savedAt = new Date().toISOString();
       jobs[p.id] = { savedAt, data: p };
       const failed = writeJobs(jobs);
@@ -1353,6 +1356,8 @@ export const useProject = create<ProjectState>((set, get) => {
       delete jobs[id];
       const failed = writeJobs(jobs);
       if (!failed) {
+        // Deleting the job on screen leaves a blank one open in its place.
+        if (get().project.id === id) replaceJob(makeProjectFrom('New Project', currentStandards()));
         markPending(id, 'delete');
         requestSync();
       }
@@ -1362,6 +1367,8 @@ export const useProject = create<ProjectState>((set, get) => {
     newJob: (name, client) => {
       const failed = get().saveJob();
       if (failed) return failed;
+      const full = jobLimitMessage(readJobs());
+      if (full) return full;
       const p = makeProjectFrom(name || 'New Project', currentStandards());
       if (typeof client === 'string') p.client = client;
       else {
@@ -1380,6 +1387,8 @@ export const useProject = create<ProjectState>((set, get) => {
       copy.id = uid();
       copy.name = `${copy.name} (copy)`;
       const jobs = readJobs();
+      const full = jobLimitMessage(jobs);
+      if (full) return full;
       const savedAt = new Date().toISOString();
       jobs[copy.id] = { savedAt, data: copy };
       const failed = writeJobs(jobs);

@@ -2,6 +2,7 @@ import type { SyncConfig } from './config';
 import type { OutgoingJob, RemoteJob } from './engine';
 import type { OutgoingStandards, RemoteStandards } from './standards';
 import { CLIENT_COLUMNS, type OutgoingClient, type RemoteClient } from './clients';
+import type { PlanStatus } from '../plans/plans';
 import { LIBRARY_COLUMNS, type OutgoingLibraryCabinet, type RemoteLibraryCabinet } from './cabinetLibrary';
 
 /**
@@ -198,13 +199,27 @@ export function createSupabase(cfg: SyncConfig, fetchImpl?: FetchLike) {
       );
     },
 
+    /** Asks for the ids back: a job over the plan's limit is skipped, not refused. */
     pushJobs: (accessToken: string, rows: OutgoingJob[]) =>
-      call<unknown>(`/rest/v1/${JOBS_TABLE}?on_conflict=user_id,id`, {
+      call<{ id: string }[] | null>(`/rest/v1/${JOBS_TABLE}?on_conflict=user_id,id&select=id`, {
         method: 'POST',
         token: accessToken,
-        headers: { 'Content-Profile': SCHEMA, Prefer: 'resolution=merge-duplicates,return=minimal' },
+        headers: {
+          'Accept-Profile': SCHEMA,
+          'Content-Profile': SCHEMA,
+          Prefer: 'resolution=merge-duplicates,return=representation',
+        },
         body: JSON.stringify(rows),
-      }).then(() => undefined),
+      }).then((kept) => (Array.isArray(kept) ? kept.map((r) => r.id) : undefined)),
+
+    /** The signed-in account's plan. */
+    myPlan: (accessToken: string) =>
+      call<PlanStatus>('/rest/v1/rpc/my_plan', {
+        method: 'POST',
+        token: accessToken,
+        headers: { 'Content-Profile': SCHEMA },
+        body: '{}',
+      }),
 
     pullStandards: (accessToken: string) =>
       call<RemoteStandards[]>(`/rest/v1/${STANDARDS_TABLE}?select=data,updated_at`, {

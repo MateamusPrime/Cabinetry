@@ -1,11 +1,17 @@
 // Cloudflare Worker that serves the built app as static assets. Cloudflare
-// serves dist/ directly; the Worker script only answers /mcp, the Claude
-// connector (src/connector). Cloudflare Workers Builds deploys it on every
+// serves dist/ directly; the Worker script only answers the Claude connector
+// (/mcp, src/connector), its sign-in, and plans and payments (src/server). Cloudflare Workers Builds deploys it on every
 // push to main.
 {
   "name": "cabinetry",
   "compatibility_date": "2026-11-01",
+  // Needed to look up an app that asks to connect (src/server/oauth.ts): its
+  // published document is only ever fetched over the public internet.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "main": "src/worker/index.ts",
+  // Connector sign-ins. With no id, the first deploy makes the store and links
+  // it to this Worker, and later deploys keep using it.
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   // Served at https://cabinetry.<your-subdomain>.workers.dev
   "workers_dev": true,
   "assets": {
@@ -14,8 +20,8 @@
     // Any path that isn't a real file gets index.html, so a deep link or the
     // sign-in link coming back from Supabase always lands in the app.
     "not_found_handling": "single-page-application",
-    // Only the connector runs code. Every other request is served from dist/
-    // without touching the Worker, exactly as before.
-    "run_worker_first": ["/mcp", "/mcp/"]
+    // Only these run code. Every other request is served from dist/ without
+    // touching the Worker.
+    "run_worker_first": ["/mcp", "/mcp/", "/api/*", "/oauth/*", "/.well-known/*"]
   }
 }
