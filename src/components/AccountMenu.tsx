@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSync } from '../sync/useSync';
+import { PlanSection } from './PlanSection';
 import { SyncSection } from './SyncSection';
 
 const STATUS_LABEL: Record<string, string> = {
@@ -72,6 +73,7 @@ export function AccountMenu({ defaultOpen = false }: { defaultOpen?: boolean }) 
       {open && (
         <div className="account-pop" role="dialog" aria-label="Account and cloud sync">
           <SyncSection />
+          <PlanSection onLeave={() => setOpen(false)} />
         </div>
       )}
     </div>

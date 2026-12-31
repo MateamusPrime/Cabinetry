@@ -60,8 +60,9 @@ The result lands in `dist/`. Run `npm run preview` to serve it locally.
 
 The live site is https://cabinetry.tallystickstudios.com (also reachable at
 https://cabinetry.mwfranzen55.workers.dev), a Cloudflare Worker that serves `dist/` as static assets (`wrangler.jsonc`). Any
-path that isn't a real file falls back to `index.html`. The only request that
-runs Worker code is `/mcp`, the [Claude connector](#claude-connector).
+path that isn't a real file falls back to `index.html`. Worker code only runs
+for the [Claude connector](#claude-connector) and its sign-in, and for
+[plans and payments](#plans-and-payments).
 
 Cloudflare builds and deploys it itself through Workers Builds, which is
 connected to this repository: every push to `main` runs `npm run build` and
@@ -81,8 +82,14 @@ The same Worker answers `/mcp`, a remote MCP server (Streamable HTTP, JSON
 responses, no sessions) that lets Claude use Cabinetry's own math. Ask Claude
 "lay out a 10-foot run with a sink base and a dishwasher" and it gets back the
 layout, the cut list, the sheet layouts and the price from the code the app
-runs. Nothing is stored and no account is needed: every tool is a read-only
-calculation.
+runs. Every tool is a read-only calculation; no saved job is opened or changed.
+
+Until [plans](#plans-and-payments) are switched on, no account is needed. After
+that the catalog stays open to anyone, and the other tools ask Claude to sign
+the person in to Cabinetry (OAuth, on this same site) and answer by plan:
+Estimator gets the run layout, the estimate and the job file; Shop also gets
+the cut list, the sheet layouts and the itemised material list. Someone can end
+a connection from the account menu at the top right.
 
 | Tool | What it returns |
 | --- | --- |
@@ -100,9 +107,66 @@ the app. Prices use the app's default rates, not a shop's saved standards.
 To use it, add a custom connector in Claude (**Settings > Connectors > Add
 custom connector**) with the URL `https://cabinetry.tallystickstudios.com/mcp`.
 
-Code: `src/connector/` (run spec, reports, tools, the MCP handler) and
-`src/worker/index.ts` (routing). `src/domain/jobOps.ts` holds the job
+Code: `src/connector/` (run spec, reports, tools, the MCP handler),
+`src/server/oauth.ts` (sign-in) and `src/worker/index.ts` (routing). `src/domain/jobOps.ts` holds the job
 migration and appliance stacking the app and the connector share.
+
+## Plans and payments
+
+Three plans: Free, Estimator and Shop. Names, prices and what each includes are
+in one file, `src/plans/plans.ts`; the pricing page (`/pricing`), the app, the
+connector and the checkout all read it.
+
+**Plans are off until someone switches them on**, and until then nothing is
+limited. The switch is in the database, not in a deploy, so it can be set for a
+date and undone at any time.
+
+What holds, and what doesn't:
+
+- **Enforced on the server:** which connector tools answer, and how many jobs
+  the cloud library takes. An account can read its own plan and can't write it.
+- **Only hidden in the app:** the cut list, sheet layouts and prices are worked
+  out in the visitor's own browser, from code that is public in this
+  repository. A locked page keeps honest people on the right plan; it won't
+  stop someone technical. The license is what forbids that.
+- **Never taken away:** jobs saved before plans start, or on a bigger plan,
+  still open, change and sync on Free. Only adding another one is refused.
+
+### Setting it up
+
+All on the server that runs Supabase unless it says otherwise.
+
+1. Run `setup-cabinetry.sh` again. It adds the plan tables and checks the key
+   the site's Worker will use.
+2. Give the Worker that key without showing it (from any computer signed in to
+   Cloudflare with wrangler):
+   `ssh HOST 'sudo bash setup-cabinetry.sh --server-key' | npx wrangler secret put CABINETRY_SERVER_KEY --name cabinetry`.
+   It can read a plan and record a payment, and nothing else in the database.
+3. Put your own account on the top plan:
+   `sudo bash setup-cabinetry.sh --give-plan you@example.com shop`. The same
+   line gives anyone a plan for free, with an optional end date.
+4. To take payments, in Stripe: create an API key and a webhook endpoint for
+   `https://<site>/api/stripe` with the events `checkout.session.completed`,
+   `customer.subscription.created`, `.updated`, `.deleted`, `.paused` and
+   `.resumed`. Add them to the Worker as the secrets `STRIPE_SECRET_KEY` and
+   `STRIPE_WEBHOOK_SECRET`. Products, prices and the billing page are made from
+   `plans.ts` the first time someone checks out. Without the two secrets the
+   pricing page says checkout opens soon.
+5. Switch plans on: `sudo bash setup-cabinetry.sh --start-plans 2027-02-01` (or
+   `now`, or `off`). With a date, the app tells everyone ahead of time.
+
+Changing a price in `plans.ts` applies to new subscribers; people already
+subscribed keep theirs. The card is only ever typed on Stripe's pages.
+
+The site's name and address are in `src/site.ts`. The sign-in, connector and
+checkout addresses follow whatever address the visitor is on, so moving to
+another domain means changing that file, the custom domain on the Worker, the
+Turnstile widget's hostnames, the Stripe webhook address, and the `--site`
+given to `setup-cabinetry-auth.sh`. Anyone who added the connector adds it again
+at the new address.
+
+Code: `src/plans/` (plans and the app's side), `src/server/` (the Worker's
+side), `supabase/migrations/20261231000000_plans.sql` (tables and the job limit).
 
 ## Jobs
 
@@ -487,6 +551,8 @@ src/
     jobOps.ts          loading older jobs, hanging a cabinet over an appliance
     __tests__/
   connector/         the Claude connector (MCP tools over the domain layer)
+  plans/             plans, prices and what each one unlocks in the app
+  server/            the Worker's side: connector sign-in, plans, payments
   worker/            Cloudflare Worker entry: /mcp, everything else is static
   components/        views and controls
     __tests__/

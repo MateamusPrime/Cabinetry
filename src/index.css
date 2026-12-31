@@ -1161,3 +1161,40 @@ button.link-button:hover:not(:disabled) { background: none; border: none; color:
 .wall-elev .we-unit:focus { outline: none; }
 .wall-elev .we-glazing { stroke: var(--draw-sheet-line); }
 .wall-elev .we-unit:focus-visible rect { stroke: var(--accent); }
+
+/* ---------- plans ---------- */
+.tab-lock { width: 9px; height: 11px; margin-left: 6px; color: var(--text-3); vertical-align: -1px; }
+.plans-notice {
+  padding: 7px 20px;
+  font-size: 13px;
+  background: var(--info-bg);
+  color: var(--info-ink);
+  border-bottom: 1px solid var(--info-line);
+}
+.plan-lock { max-width: 520px; margin: 40px auto; }
+.plan-lock.compact { margin: 0 0 16px; }
+.plan-lock p { margin: 8px 0 12px; }
+.pricing { max-width: 980px; margin: 0 auto; }
+.plan-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin: 16px 0;
+  align-items: stretch;
+}
+.plan-card { display: flex; flex-direction: column; margin: 0; }
+.plan-card.mine { border-color: var(--accent); }
+.plan-card ul, .connect-card ul { margin: 12px 0; padding-left: 18px; }
+.plan-card li, .connect-card li { margin-bottom: 5px; }
+.plan-price { margin: 6px 0 8px; color: var(--text-2); }
+.plan-price b { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
+.plan-action { margin-top: auto; padding-top: 8px; }
+.plan-action button { width: 100%; }
+.pricing-sign-in { max-width: 560px; }
+.account-pop > .plan-section { border-top: 1px solid var(--line); padding-top: 12px; }
+.plan-section .between { gap: 12px; }
+.connect-page { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: var(--bg); }
+.connect-card { width: 100%; max-width: 520px; margin: 0; }
+.connect-card h2 { margin-bottom: 10px; }
+.connect-actions { flex-wrap: wrap; margin-top: 12px; }
+.connect-actions > * { flex: 0 0 auto; }

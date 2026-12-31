@@ -11,6 +11,7 @@ import type { ViewMode } from './store/useProject';
  *   /estimate                  Estimate
  *   /jobs                      Jobs and clients
  *   /designer                  Designer for the selected cabinet
+ *   /pricing                   Plans and prices
  *   /settings                  Settings, Project section
  *   /settings/<section>        Settings, that section
  *
@@ -45,6 +46,7 @@ const VIEW_PATHS: Record<Exclude<ViewMode, 'design' | 'settings'>, string> = {
   estimate: '/estimate',
   jobs: '/jobs',
   designer: '/designer',
+  pricing: '/pricing',
 };
 
 /** Read a route out of an address path. Unknown paths open 3D Design. */

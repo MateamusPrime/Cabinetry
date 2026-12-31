@@ -6,6 +6,8 @@ import { matchesQuery } from '../domain/address';
 import type { Client } from '../domain/clients';
 import { ClientPicker } from './ClientPicker';
 import { ClientsPanel } from './ClientsPanel';
+import { jobLimitMessage, useCan, usePlan } from '../plans/usePlan';
+import { readJobs } from '../store/jobLibrary';
 
 /**
  * The job library, as a page of its own. Every project is a job you can come
@@ -28,6 +30,9 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
   const libraryVersion = useSync((s) => s.libraryVersion);
   const syncing = useSync((s) => s.status !== 'off' && s.status !== 'signedOut');
 
+  const showPrices = useCan('prices');
+  usePlan((s) => s.plan); // the job limit below follows the plan
+
   // Bumping this re-reads localStorage after a mutation.
   const [tick, setTick] = useState(0);
   const [newName, setNewName] = useState('');
@@ -48,6 +53,11 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
   }, [listJobs, tick, libraryVersion]);
 
   const refresh = () => setTick((t) => t + 1);
+
+  // On a plan that keeps only so many jobs: is there room for another, and is
+  // the one on screen among those kept?
+  const full = jobLimitMessage(readJobs());
+  const openNotKept = jobLimitMessage(readJobs(), project.id);
 
   // The open job first, then the most recently saved.
   const shownJobs = useMemo(
@@ -109,6 +119,15 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
       </div>
 
       {error && <div className="alert bad">{error}</div>}
+      {(openNotKept || full) && !error && (
+        <div className="alert info" data-testid="job-limit">
+          {openNotKept && <strong>{project.name} is not saved to your library. </strong>}
+          {openNotKept ?? full}{' '}
+          <button className="link-button" onClick={() => useProject.getState().setView('pricing')}>
+            See plans
+          </button>
+        </div>
+      )}
 
       {tab === 'clients' && (
         <div className="card">
@@ -152,7 +171,7 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
                       <th>Client</th>
                       <th className="num">Cabinets</th>
                       <th className="num">Lin ft</th>
-                      <th className="num">Quote</th>
+                      {showPrices && <th className="num">Quote</th>}
                       <th>Saved</th>
                     </tr>
                   </thead>
@@ -178,7 +197,7 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
                         </td>
                         <td className="num">{j.cabinetCount}</td>
                         <td className="num">{j.linearFeet.toFixed(1)}</td>
-                        <td className="num">{j.clientTotal > 0 ? money(j.clientTotal) : '—'}</td>
+                        {showPrices && <td className="num">{j.clientTotal > 0 ? money(j.clientTotal) : '—'}</td>}
                         <td className="dim-text">{new Date(j.updatedAt).toLocaleDateString()}</td>
                       </tr>
                     ))}
@@ -199,10 +218,12 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
                   {[current.client, current.site].filter(Boolean).join(' · ') || 'No client yet'}
                 </div>
                 <div className="job-figures">
-                  <div>
-                    <b>{current.clientTotal > 0 ? money(current.clientTotal) : '—'}</b>
-                    <span>quote</span>
-                  </div>
+                  {showPrices && (
+                    <div>
+                      <b>{current.clientTotal > 0 ? money(current.clientTotal) : '—'}</b>
+                      <span>quote</span>
+                    </div>
+                  )}
                   <div>
                     <b>{current.cabinetCount}</b>
                     <span>cabinets</span>
@@ -248,8 +269,10 @@ export function JobsPanel({ onClose }: { onClose: () => void }) {
                   ) : (
                     <button
                       className="ghost"
-                      disabled={current.id === project.id}
-                      title={current.id === project.id ? 'Close this job before deleting it' : 'Delete'}
+                      // With no room for a second job there is no other one to switch
+                      // to, so the open job can go and a blank one takes its place.
+                      disabled={current.id === project.id && !full}
+                      title={current.id === project.id && !full ? 'Close this job before deleting it' : 'Delete'}
                       onClick={() => setConfirmDelete(current.id)}
                     >
                       Delete

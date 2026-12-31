@@ -1,13 +1,15 @@
 /**
  * The tools the Cabinetry connector offers Claude. Every one is a pure
  * calculation over the same domain code the app runs: nothing is stored and
- * no account is touched, so they are all read-only.
+ * no saved job is touched, so they are all read-only. Once plans are switched
+ * on, `needs` ties a tool to the plans that include it.
  */
 import { APPLIANCE_PRESETS, CABINET_PRESETS, DEFAULT_CONSTRUCTION, makeCabinet, makeProject } from '../domain/defaults';
 import { computeEstimate } from '../domain/estimate';
 import { DEFAULT_MATERIALS } from '../domain/materials';
 import { formatFrac, round2 } from '../domain/units';
 import { cutListReport, estimateReport, planReport, sheetReport } from './reports';
+import type { Feature } from '../plans/plans';
 import { resolveProject, SpecError, type RunSpec } from './runSpec';
 
 export interface ToolDef {
@@ -15,7 +17,10 @@ export interface ToolDef {
   title: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  run: (args: Record<string, unknown>) => unknown;
+  /** The part of a plan this tool belongs to. None: anyone can use it, signed in or not. */
+  needs?: Feature;
+  /** `can` says what the caller's plan includes. */
+  run: (args: Record<string, unknown>, can: (f: Feature) => boolean) => unknown;
 }
 
 const dimSchema = {
@@ -144,17 +149,19 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'cabinetry_plan_run',
+    needs: 'connector',
     title: 'Lay out a run of cabinets',
     description:
       'Lay out one wall of cabinets and get back where each cabinet lands, any problems (overlaps, a run past the wall), the parts count, sheets of plywood to buy and the price. Use this for requests like "lay out a 10-foot run with a sink base and a dishwasher". Pass the same run to cabinetry_cut_list, cabinetry_sheet_layouts or cabinetry_estimate for the detail.',
     inputSchema: { type: 'object', properties: { run: runSchema }, required: ['run'], additionalProperties: false },
-    run: (args) => {
+    run: (args, can) => {
       const { project, layout } = resolveProject({ run: args.run as RunSpec });
-      return planReport(project, layout);
+      return planReport(project, layout, can('materials'));
     },
   },
   {
     name: 'cabinetry_cut_list',
+    needs: 'cutList',
     title: 'Cut list',
     description:
       'The full cut list for a run or an exported job: every part by material with finished length, width and thickness, grain, edge banding and machining notes. Identical parts are merged with a quantity.',
@@ -163,6 +170,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'cabinetry_sheet_layouts',
+    needs: 'sheetLayouts',
     title: 'Sheet layouts (nesting)',
     description:
       'How the sheet parts nest onto full sheets, using guillotine cuts a panel saw can make: sheets per material, yield, lumber board feet and edge banding feet. Set include_placements for each part\'s position on each sheet, or dxf to get one sheet as a DXF file for a CNC.',
@@ -198,14 +206,16 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'cabinetry_estimate',
+    needs: 'connector',
     title: 'Estimate',
     description:
       'The priced estimate for a run or an exported job: sheet goods, lumber, edge banding, hardware, finish, labour hours, overhead, margin, tax and the client total, plus cost and price per cabinet.',
     inputSchema: { type: 'object', properties: sourceProps, additionalProperties: false },
-    run: (args) => estimateReport(resolveProject(sourceArgs(args)).project),
+    run: (args, can) => estimateReport(resolveProject(sourceArgs(args)).project, can('materials')),
   },
   {
     name: 'cabinetry_export_job',
+    needs: 'connector',
     title: 'Job file for the Cabinetry app',
     description:
       'Turn a run into a .cabinetry.json job file. The user saves it and opens it in the Cabinetry app (Settings > Room > Save & Load > Import project file) to see it in 3D and keep designing.',

@@ -8,6 +8,7 @@ import { formatFrac, money } from '../domain/units';
 import type { CostLine } from '../domain/estimate';
 import { NumInput, PctInput, Toggle } from './Inputs';
 import { describeDoorMount } from './DoorOverlay';
+import { PlanLock } from './PlanLock';
 
 function LineTable({ title, lines, showUnit = true }: { title: string; lines: CostLine[]; showUnit?: boolean }) {
   if (lines.length === 0) return null;
@@ -143,40 +144,42 @@ export function EstimateView() {
 
           <div className="two-col">
             <div>
-              <LineTable title="Sheet Goods" lines={est.sheetLines} />
-              <LineTable title="Solid Lumber" lines={est.lumberLines} />
-              <LineTable title="Trim (bought in)" lines={est.trimLines} />
-              <LineTable title="Edgebanding" lines={est.edgebandLines} />
+              <PlanLock feature="materials" compact>
+                <LineTable title="Sheet Goods" lines={est.sheetLines} />
+                <LineTable title="Solid Lumber" lines={est.lumberLines} />
+                <LineTable title="Trim (bought in)" lines={est.trimLines} />
+                <LineTable title="Edgebanding" lines={est.edgebandLines} />
 
-              <div className="card">
-                <h4>Hardware</h4>
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Item</th>
-                      <th className="num">Qty</th>
-                      <th className="num">Unit</th>
-                      <th className="num">Amount</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {est.hardwareCounts.map((h) => (
-                      <tr key={h.item.id}>
-                        <td>{h.item.name}</td>
-                        <td className="num">{h.qty} {h.item.unit}</td>
-                        <td className="num">{money(h.item.cost)}</td>
-                        <td className="num">{money(h.amount)}</td>
+                <div className="card">
+                  <h4>Hardware</h4>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Item</th>
+                        <th className="num">Qty</th>
+                        <th className="num">Unit</th>
+                        <th className="num">Amount</th>
                       </tr>
-                    ))}
-                    <tr className="subtotal">
-                      <td colSpan={3}>Subtotal</td>
-                      <td className="num">{money(est.hardwareCounts.reduce((a, h) => a + h.amount, 0))}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {est.hardwareCounts.map((h) => (
+                        <tr key={h.item.id}>
+                          <td>{h.item.name}</td>
+                          <td className="num">{h.qty} {h.item.unit}</td>
+                          <td className="num">{money(h.item.cost)}</td>
+                          <td className="num">{money(h.amount)}</td>
+                        </tr>
+                      ))}
+                      <tr className="subtotal">
+                        <td colSpan={3}>Subtotal</td>
+                        <td className="num">{money(est.hardwareCounts.reduce((a, h) => a + h.amount, 0))}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
 
-              <LineTable title="Finish &amp; Consumables" lines={[est.finishLine, est.consumablesLine]} />
+                <LineTable title="Finish &amp; Consumables" lines={[est.finishLine, est.consumablesLine]} />
+              </PlanLock>
             </div>
 
             <div>

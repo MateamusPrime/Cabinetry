@@ -10,6 +10,8 @@ import { onClientsSaved, useClients } from '../store/clients';
 import { queueAllClients, syncClients } from './clients';
 import { onLibrarySaved, useCabinetLibrary } from '../store/cabinetLibrary';
 import { queueAllLibrary, syncLibrary } from './cabinetLibrary';
+import { resetPlanForTests, restorePlan, usePlan } from '../plans/usePlan';
+import { CONNECT_PATH } from '../connectRequest';
 import { isAppPagePath, rememberSignInReturnPath, takeSignInReturnPath } from '../routePaths';
 import { createSupabase, NetworkError, SupabaseError, type Session, type SupabaseApi } from './supabase';
 
@@ -40,6 +42,10 @@ interface SyncState {
   cancelSignIn: () => void;
   signOut: () => Promise<void>;
   syncNow: () => Promise<void>;
+  /** Ask again which plan this account is on, for example back from checkout. */
+  refreshPlan: () => Promise<void>;
+  /** A sign-in token good for a request to this site's own /api, or null. */
+  accessToken: () => Promise<string | null>;
 }
 
 const OFFLINE_MESSAGE = 'Offline. Changes stay in this browser and sync when the connection is back.';
@@ -57,6 +63,8 @@ let session: Session | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let inFlight: Promise<void> | null = null;
 let again = false;
+/** The plan the held jobs were last tried on. */
+let heldOnPlan: string | null = null;
 
 type RemoteChangeListener = (ids: string[]) => void;
 type SignInListener = () => void;
@@ -102,6 +110,8 @@ export function resetSyncForTests(): void {
   timer = null;
   inFlight = null;
   again = false;
+  heldOnPlan = null;
+  resetPlanForTests();
   useShopStandards.getState().setCloud('local');
   useClients.getState().setCloud('local');
   useCabinetLibrary.getState().setCloud('local');
@@ -121,12 +131,14 @@ const TOKEN_HASH_TYPES = new Set(['email', 'magiclink', 'signup']);
 
 /** Where a sign-in link should land: this page, with no trailing slash. */
 export const CONFIRM_PATH = '/auth/confirm';
+
 export function signInReturnAddress(loc: Pick<Location, 'origin' | 'pathname'> = location): string {
   // A page of the app (/cut-list, /settings/…) asks for the site itself, the
   // address the server already allows; the page is remembered on this device
-  // and the link goes back to it (rememberSignInReturnPath).
+  // and the link goes back to it (rememberSignInReturnPath). The Connect page
+  // can't be come back to; it waits for the sign-in instead.
   const path =
-    loc.pathname === CONFIRM_PATH || isAppPagePath(loc.pathname) ? '' : loc.pathname.replace(/\/+$/, '');
+    loc.pathname === CONFIRM_PATH || loc.pathname === CONNECT_PATH || isAppPagePath(loc.pathname) ? '' : loc.pathname.replace(/\/+$/, '');
   return loc.origin + path;
 }
 
@@ -163,6 +175,8 @@ export const useSync = create<SyncState>((set, get) => {
     useShopStandards.getState().setCloud('local');
     useClients.getState().setCloud('local');
     useCabinetLibrary.getState().setCloud('local');
+    heldOnPlan = null;
+    usePlan.getState().setAccount(null);
     set({ status: 'signedOut', email: null, message });
   };
 
@@ -272,6 +286,19 @@ export const useSync = create<SyncState>((set, get) => {
     }
   };
 
+  /** Which plan the account is on. Trouble there never stops job sync. */
+  const runPlan = async (a: SupabaseApi) => {
+    try {
+      usePlan.getState().setAccount(await authed((t) => a.myPlan(t)));
+    } catch (e) {
+      if (e instanceof NetworkError) throw e;
+      // A server from before plans has no such function: nothing is limited.
+      if (e instanceof SupabaseError && e.status === 404) {
+        usePlan.getState().setAccount({ plan: 'free', starts_at: null, given_until: null, paid: null });
+      }
+    }
+  };
+
   const runSync = async () => {
     if (!api || !session) return;
     set({ status: 'syncing' });
@@ -282,8 +309,14 @@ export const useSync = create<SyncState>((set, get) => {
     };
     try {
       const userId = session.user.id;
-      const result = await syncOnce(jobsApi, userId);
+      await runPlan(a);
+      if (!session) return;
+      const { plan, startsAt } = usePlan.getState();
+      const planNow = `${plan}|${startsAt}`;
+      const result = await syncOnce(jobsApi, userId, undefined, { retryHeld: heldOnPlan !== planNow });
       if (!session) return; // signed out mid-pass
+      heldOnPlan = planNow;
+      usePlan.getState().setHeldJobs(result.held ?? 0);
       if (result.changed.length > 0) {
         set((st) => ({ libraryVersion: st.libraryVersion + 1 }));
         for (const fn of remoteChangeListeners) fn(result.changed);
@@ -317,6 +350,7 @@ export const useSync = create<SyncState>((set, get) => {
         return () => {};
       }
       api = createSupabase(cfg, opts?.fetch);
+      restorePlan();
       session = loadSession();
 
       // Opened from the emailed link: the tokens ride in the address. Take
@@ -405,6 +439,23 @@ export const useSync = create<SyncState>((set, get) => {
         } catch {
           /* signed out here either way */
         }
+      }
+    },
+
+    refreshPlan: async () => {
+      if (!api || !session) return;
+      try {
+        await runPlan(api);
+      } catch {
+        /* offline: the plan on screen stands */
+      }
+    },
+
+    accessToken: async () => {
+      try {
+        return (await fresh())?.accessToken ?? null;
+      } catch {
+        return null;
       }
     },
 
