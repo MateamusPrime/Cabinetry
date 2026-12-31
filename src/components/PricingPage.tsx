@@ -73,6 +73,16 @@ export function PricingPage() {
     );
   };
 
+  // Until plans have a start date the prices aren't settled, so none are shown.
+  if (!startsAt && !paid) {
+    return (
+      <div className="pricing">
+        <h2>Plans</h2>
+        <p className="muted">Everything is free to use today. There are no paid plans yet.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="pricing">
       <div className="page-head">
@@ -83,7 +93,7 @@ export function PricingPage() {
               ? 'Monthly, in US dollars.'
               : startsAt
                 ? `Everything is free until ${day(startsAt)}.`
-                : 'Plans are not switched on yet. Everything is free to use today.'}
+                : 'Everything is free to use today.'}
           </div>
         </div>
         {signedIn && paid && (
