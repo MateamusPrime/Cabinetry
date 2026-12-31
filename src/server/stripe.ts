@@ -6,8 +6,8 @@
  * src/plans/plans.ts the first time they are needed. The card is only ever
  * typed on Stripe's own pages.
  *
- * The Stripe account may be shared with another site, so everything here is
- * found by Cabinetry's own product ids and everything else is ignored.
+ * Everything here is found by Cabinetry's own product ids, and anything else
+ * on the Stripe account is ignored.
  */
 import { PLANS, type Plan, type PlanId } from '../plans/plans';
 import { SITE_NAME } from '../site';

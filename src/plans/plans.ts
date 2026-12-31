@@ -81,7 +81,7 @@ export const planHas = (id: PlanId, f: Feature): boolean => planById(id).feature
 /** The cheapest plan that includes a feature. */
 export const planFor = (f: Feature): Plan => PLANS.find((p) => p.features.includes(f)) ?? PLANS[PLANS.length - 1];
 
-/** Plans count from `startsAt`. Null means they are not switched on. */
+/** Plans apply from `startsAt`. Null means no date is set. */
 export const plansStarted = (startsAt: string | null, now = Date.now()): boolean =>
   startsAt !== null && Date.parse(startsAt) <= now;
 

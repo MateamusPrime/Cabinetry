@@ -16,9 +16,8 @@ export interface SyncConfig {
   /**
    * Base address of the sign-in (Auth) API, without a trailing slash.
    * Normally the project's own `<url>/auth/v1`; set VITE_SUPABASE_AUTH_URL to
-   * use a separate sign-in service that shares the same database, such as
-   * Cabinetry's own one beside Cards on the Loose (its own sender, subject and
-   * email). Data still goes to `<url>/rest/v1` either way.
+   * use a separate sign-in service on the same database, with its own sender,
+   * subject and email. Data still goes to `<url>/rest/v1` either way.
    */
   authUrl?: string;
   /** True when authUrl is a separate service rather than the project's own. */

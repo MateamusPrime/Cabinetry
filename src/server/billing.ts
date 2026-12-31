@@ -72,8 +72,8 @@ export async function stripeEvent(request: Request, env: Env, backend: Backend |
       : null;
   if (!id) return json({ received: true });
   const record = await createStripe(env.STRIPE_SECRET_KEY!).read(id);
-  // Another site's subscription on the same Stripe account, or an account
-  // that has since been deleted: nothing to record, nothing to retry.
+  // Not one of Cabinetry's subscriptions, or an account that has since been
+  // deleted: nothing to record, nothing to retry.
   const recorded = record ? await backend.recordSubscription(record) : false;
   return json({ received: true, recorded, ...(record ? { plan: planById(record.plan).id } : {}) });
 }

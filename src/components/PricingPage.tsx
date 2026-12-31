@@ -73,7 +73,7 @@ export function PricingPage() {
     );
   };
 
-  // Until plans have a start date the prices aren't settled, so none are shown.
+  // The plans are listed once they have a start date.
   if (!startsAt && !paid) {
     return (
       <div className="pricing">

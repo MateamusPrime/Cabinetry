@@ -4,20 +4,19 @@ import { planById, planHas, plansStarted, type Feature, type PlanId, type PlanSt
 /**
  * Which plan this visitor is on and what that unlocks in the app.
  *
- * Until plans are switched on (and in any copy of the app with no sync
- * server), nothing is limited. The answer is kept in this browser so a page
- * opened offline behaves the same as the last time.
+ * With no plan start date (or no sync server) every feature is open. The
+ * answer is kept in this browser so a page opened offline behaves the same as
+ * the last time.
  *
- * What this can and can't do: the cut list and prices are worked out in the
- * browser, so hiding a page keeps honest people on the right plan but is not
- * a lock. The limits that really hold are on the server: jobs kept in the
- * cloud (the plans migration) and the Claude connector (src/worker).
+ * This decides which pages the app shows. The limits on jobs kept in the cloud
+ * (the plans migration) and on the Claude connector (src/worker) are applied on
+ * the server.
  */
 
 const KEY = 'cabinetry.plan.v1';
 
 interface PlanState {
-  /** When plans start to count; null while they are switched off. */
+  /** The date plans apply from; null when none is set. */
   startsAt: string | null;
   plan: PlanId;
   paid: PlanStatus['paid'];

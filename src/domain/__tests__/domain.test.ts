@@ -2610,7 +2610,7 @@ describe('appliance clearances', () => {
   });
 
   it('accepts a microwave hung higher than the minimum', () => {
-    // Matt's screenshot: 20" to the microwave, top at 73".
+    // 20" to the microwave, top at 73".
     expect(layoutWarnings(overRange(56))).toHaveLength(0);
   });
 
